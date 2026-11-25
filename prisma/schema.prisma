@@ -1,0 +1,259 @@
+// Esquema base compartido de aulaUVEG (MySQL 8).
+// PROPUESTA inicial creada desde el módulo Dashboard Admin: cada responsable revisa y
+// amplía las tablas de su dominio mediante nuevas migraciones (no se editan migraciones aplicadas).
+// Convenciones: tablas y columnas en snake_case (@@map/@map), modelos en PascalCase,
+// identificadores UUID (CHAR(36)) en entidades y BIGINT autoincremental en tablas de alto volumen,
+// fechas en UTC (DATETIME(3)).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ── Usuarios (dominio: Login / Usuarios) ─────────────────────────────────────
+
+enum UserRole {
+  admin
+  profesor
+  alumno
+}
+
+enum UserStatus {
+  active
+  inactive
+  pending
+}
+
+model User {
+  id           String     @id @default(uuid()) @db.Char(36)
+  name         String     @db.VarChar(150)
+  username     String     @unique @db.VarChar(60)
+  email        String     @unique @db.VarChar(190)
+  passwordHash String     @map("password_hash") @db.VarChar(255)
+  role         UserRole
+  area         String?    @db.VarChar(120)
+  status       UserStatus @default(active)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
+
+  taughtGroups       Group[]              @relation("GroupTeacher")
+  memberships        GroupMember[]
+  createdClasses     ScheduledClass[]     @relation("ClassCreator")
+  participations     SessionParticipant[]
+  actedEvents        SessionEvent[]       @relation("EventActor")
+  targetedEvents     SessionEvent[]       @relation("EventTarget")
+  savedBoards        SavedBoard[]
+  startedSessions    ClassSession[]       @relation("SessionStarter")
+
+  @@index([role])
+  @@index([createdAt])
+  @@map("users")
+}
+
+// ── Grupos (dominio: Grupos) ─────────────────────────────────────────────────
+
+model GroupCategory {
+  id     Int     @id @default(autoincrement())
+  name   String  @unique @db.VarChar(80)
+  groups Group[]
+
+  @@map("group_categories")
+}
+
+enum GroupStatus {
+  active
+  archived
+}
+
+/// Tabla `study_groups`: GROUPS es palabra reservada en MySQL 8.
+model Group {
+  id         String         @id @default(uuid()) @db.Char(36)
+  name       String         @db.VarChar(150)
+  /// Código para unirse al grupo.
+  code       String         @unique @db.VarChar(20)
+  categoryId Int?           @map("category_id")
+  teacherId  String         @map("teacher_id") @db.Char(36)
+  status     GroupStatus    @default(active)
+  createdAt  DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt  DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+
+  category   GroupCategory?   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  teacher    User             @relation("GroupTeacher", fields: [teacherId], references: [id], onDelete: Restrict)
+  members    GroupMember[]
+  classes    ScheduledClass[]
+  classrooms Classroom[]
+
+  @@index([teacherId, status])
+  @@index([categoryId])
+  @@map("study_groups")
+}
+
+model GroupMember {
+  groupId  String   @map("group_id") @db.Char(36)
+  userId   String   @map("user_id") @db.Char(36)
+  joinedAt DateTime @default(now()) @map("joined_at") @db.DateTime(3)
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@index([userId])
+  @@map("group_members")
+}
+
+// ── Aulas, clases y sesiones (dominios: Clases, Lobby, Llamada) ─────────────
+
+/// Aula virtual (sala). Capacidad de referencia: 61 (60 alumnos y un profesor).
+model Classroom {
+  id        String   @id @default(uuid()) @db.Char(36)
+  name      String   @db.VarChar(150)
+  capacity  Int      @default(61) @db.SmallInt
+  groupId   String?  @map("group_id") @db.Char(36)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  group    Group?           @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  classes  ScheduledClass[]
+  sessions ClassSession[]
+
+  @@index([groupId])
+  @@map("classrooms")
+}
+
+enum ClassStatus {
+  scheduled
+  open
+  closed
+  cancelled
+}
+
+/// Clase programada. Modelo `ScheduledClass` porque `class` es palabra reservada en JS.
+model ScheduledClass {
+  id             String      @id @default(uuid()) @db.Char(36)
+  groupId        String      @map("group_id") @db.Char(36)
+  classroomId    String?     @map("classroom_id") @db.Char(36)
+  title          String      @db.VarChar(150)
+  scheduledStart DateTime    @map("scheduled_start") @db.DateTime(3)
+  scheduledEnd   DateTime?   @map("scheduled_end") @db.DateTime(3)
+  status         ClassStatus @default(scheduled)
+  createdById    String      @map("created_by") @db.Char(36)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.DateTime(3)
+
+  group       Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  classroom   Classroom?     @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  createdBy   User           @relation("ClassCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sessions    ClassSession[]
+  savedBoards SavedBoard[]
+
+  @@index([groupId, scheduledStart])
+  @@index([status, scheduledStart])
+  @@map("classes")
+}
+
+/// Sesión en vivo de una clase. `ended_at` nulo = sesión abierta.
+model ClassSession {
+  id          String    @id @default(uuid()) @db.Char(36)
+  classId     String    @map("class_id") @db.Char(36)
+  classroomId String    @map("classroom_id") @db.Char(36)
+  startedById String?   @map("started_by") @db.Char(36)
+  startedAt   DateTime  @map("started_at") @db.DateTime(3)
+  endedAt     DateTime? @map("ended_at") @db.DateTime(3)
+
+  scheduledClass ScheduledClass       @relation(fields: [classId], references: [id], onDelete: Cascade)
+  classroom      Classroom            @relation(fields: [classroomId], references: [id], onDelete: Restrict)
+  startedBy      User?                @relation("SessionStarter", fields: [startedById], references: [id], onDelete: SetNull)
+  participants   SessionParticipant[]
+  events         SessionEvent[]
+  savedBoards    SavedBoard[]
+
+  @@index([startedAt])
+  @@index([endedAt])
+  @@index([classId])
+  @@map("class_sessions")
+}
+
+model SessionParticipant {
+  id            BigInt    @id @default(autoincrement())
+  sessionId     String    @map("session_id") @db.Char(36)
+  userId        String    @map("user_id") @db.Char(36)
+  joinedAt      DateTime  @map("joined_at") @db.DateTime(3)
+  leftAt        DateTime? @map("left_at") @db.DateTime(3)
+  reconnections Int       @default(0) @db.SmallInt
+
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([userId])
+  @@map("session_participants")
+}
+
+// ── Eventos del aula (dominios: Pizarra, Control del lápiz, Compartir pantalla, Llamada) ──
+
+enum SessionEventType {
+  whiteboard_opened
+  whiteboard_closed
+  screen_share_started
+  screen_share_stopped
+  pencil_granted
+  pencil_released
+  camera_on
+  camera_off
+}
+
+/// Bitácora durable de eventos relevantes de cada sesión (no los trazos del pizarrón).
+model SessionEvent {
+  id           BigInt           @id @default(autoincrement())
+  sessionId    String           @map("session_id") @db.Char(36)
+  type         SessionEventType
+  actorId      String?          @map("actor_id") @db.Char(36)
+  /// Usuario afectado (p. ej. a quién se asignó el lápiz).
+  targetUserId String?          @map("target_user_id") @db.Char(36)
+  occurredAt   DateTime         @map("occurred_at") @db.DateTime(3)
+  payload      Json?
+
+  session    ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  actor      User?        @relation("EventActor", fields: [actorId], references: [id], onDelete: SetNull)
+  targetUser User?        @relation("EventTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, type])
+  @@index([occurredAt])
+  @@map("session_events")
+}
+
+/// Tablero conservado. El formato de almacenamiento del contenido lo define el módulo Pizarra.
+model SavedBoard {
+  id          String   @id @default(uuid()) @db.Char(36)
+  classId     String   @map("class_id") @db.Char(36)
+  sessionId   String?  @map("session_id") @db.Char(36)
+  title       String   @db.VarChar(150)
+  storageKey  String?  @map("storage_key") @db.VarChar(255)
+  createdById String   @map("created_by") @db.Char(36)
+  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
+
+  scheduledClass ScheduledClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+  session        ClassSession?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  createdBy      User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([classId])
+  @@map("saved_boards")
+}
+
+// ── Operación (dominio: Dashboard Admin) ─────────────────────────────────────
+
+/// Resultado de las verificaciones periódicas de salud que registra el servidor.
+model ServiceHealthCheck {
+  id        BigInt   @id @default(autoincrement())
+  service   String   @default("api") @db.VarChar(60)
+  ok        Boolean
+  latencyMs Int      @map("latency_ms")
+  checkedAt DateTime @default(now()) @map("checked_at") @db.DateTime(3)
+
+  @@index([checkedAt])
+  @@map("service_health_checks")
+}
