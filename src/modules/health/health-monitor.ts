@@ -3,7 +3,7 @@ import { env } from "../../config/env.js";
 import { checkHealth, recordHealth } from "./health-check.js";
 
 /**
- * Registra periódicamente la salud del servicio en `service_health_checks`.
+ * Registra periódicamente la salud del servicio en la tabla `verificaciones_salud`.
  * Alimenta la disponibilidad y la latencia del Dashboard Admin. Devuelve la función para detenerlo.
  */
 export function startHealthMonitor(log: FastifyBaseLogger): () => void {

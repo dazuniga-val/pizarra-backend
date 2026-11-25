@@ -70,9 +70,22 @@ server/
 2. Regístralo en `src/app.ts` con el prefijo `/api/<recurso>` (archivo compartido: coordina el cambio).
 3. Protege cada ruta con `preHandler: requireUser(...roles)`; el backend decide el alcance de los datos.
 4. Valida entradas con Zod y responde errores con `HttpError` (`{ message, code, errors? }`).
-5. Cambios de base de datos: edita `schema.prisma` **en tu dominio** y genera una migración nueva con
+5. Nombres: en MySQL todo va **en español** y snake_case (tablas, columnas y valores de enums: `grupos.profesor_id`, `estado = 'activo'`); en el código, los modelos y campos de Prisma van en inglés y se traducen con `@@map` / `@map`:
+   ```prisma
+   model Group {
+     teacherId String      @map("profesor_id")
+     status    GroupStatus @default(active) @map("estado")
+     @@map("grupos")
+   }
+   enum GroupStatus {
+     active   @map("activo")
+     archived @map("archivado")
+   }
+   ```
+   Con el cliente escribes `prisma.group.findMany({ where: { status: "active" } })`; en `$queryRaw` usas los nombres reales: `SELECT … FROM grupos WHERE estado = 'activo'`.
+6. Cambios de base de datos: edita `schema.prisma` **en tu dominio** y genera una migración nueva con
    `npm run db:migrate -- --name <descripcion>`. Nunca edites una migración ya subida a `master`.
-6. Usa los clientes compartidos de `src/lib/`; no crees conexiones propias. Para pub/sub de Redis usa `redis.duplicate()`.
+7. Usa los clientes compartidos de `src/lib/`; no crees conexiones propias. Para pub/sub de Redis usa `redis.duplicate()`.
 
 ## Autenticación (contrato con Login)
 
