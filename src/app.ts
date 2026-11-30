@@ -45,6 +45,11 @@ export async function buildApp() {
     if (error instanceof HttpError) {
       return reply.status(error.statusCode).send({ message: error.message, code: error.code, errors: error.errors });
     }
+    // Errores 4xx de Fastify (JSON inválido o vacío, cuerpo demasiado grande, etc.): son del cliente, no 500.
+    const status = (error as FastifyError).statusCode;
+    if (status && status >= 400 && status < 500) {
+      return reply.status(status).send({ message: "La solicitud no es válida.", code: "bad_request" });
+    }
     request.log.error(error);
     return reply.status(500).send({ message: "Ocurrió un error interno.", code: "server" });
   });
