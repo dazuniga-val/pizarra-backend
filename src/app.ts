@@ -11,6 +11,11 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { classroomCallRoutes } from "./modules/classroom-call/classroom-call.routes.js";
 import { whiteboardRoutes } from "./modules/whiteboard/whiteboard.routes.js";
 import { moderationRoutes } from "./modules/moderation/moderation.routes.js";
+import { classesRoutes } from "./modules/classes/classes.routes.js";
+import { screenShareRoutes } from "./modules/screen-share/screen-share.routes.js";
+import { groupsRoutes } from "./modules/groups/groups.routes.js";
+import { pencilControlRoutes } from "./modules/pencil-control/pencil-control.routes.js";
+import { profileRoutes } from "./modules/profile/profile.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -26,8 +31,13 @@ export async function buildApp() {
   });
 
   await app.register(cookie);
-  // El navegador llama a la API directamente (Login y tiempo real): CORS con cookies solo para el frontend.
-  await app.register(cors, { origin: env.CORS_ORIGIN, credentials: true, methods: ["GET", "POST", "OPTIONS"] });
+  // Web: CORS con cookies para el frontend. Las apps móviles no usan CORS: se autentican con `Authorization: Bearer`.
+  await app.register(cors, {
+    origin: env.CORS_ORIGIN,
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["content-type", "accept", "authorization", "x-client"],
+  });
   // Tiempo real del aula. 256 KB por mensaje cubre una instantánea grande de trazos.
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
 
@@ -48,6 +58,11 @@ export async function buildApp() {
   await app.register(classroomCallRoutes, { prefix: "/api/classrooms" });
   await app.register(whiteboardRoutes, { prefix: "/api/classrooms" });
   await app.register(moderationRoutes, { prefix: "/api/classrooms" });
+  await app.register(classesRoutes, { prefix: "/api/classes" });
+  await app.register(screenShareRoutes, { prefix: "/api/classrooms" });
+  await app.register(groupsRoutes, { prefix: "/api/groups" });
+  await app.register(pencilControlRoutes, { prefix: "/api/classrooms" });
+  await app.register(profileRoutes, { prefix: "/api/profile" });
 
   return app;
 }
