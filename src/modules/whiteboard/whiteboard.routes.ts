@@ -14,6 +14,8 @@ import {
   SaveBoardSchema,
   StrokeAppendedSchema,
   StrokeRefSchema,
+  StrokeMoveSchema,
+  StrokeSchema,
   StrokeStartedSchema,
   VersionParamsSchema,
   VersionsQuerySchema,
@@ -36,6 +38,7 @@ import {
   removeStroke,
   saveBoard,
   switchPage,
+  updateStroke,
 } from "./whiteboard.store.js";
 import {
   connectionClosed,
@@ -186,6 +189,24 @@ export async function whiteboardRoutes(app: FastifyInstance) {
       message(client, "whiteboard.stroke.ended", { strokeId: parsed.data.strokeId, pageId: active.pageId }),
       client.connectionId,
     );
+  });
+
+  onBoard("whiteboard.stroke.move", async (client, data) => {
+    const parsed = StrokeMoveSchema.safeParse(data);
+    if (!parsed.success) return invalid(client);
+    if (!(await requirePencil(client))) return;
+    const pageId = await requireCurrentPage(client, parsed.data.pageId);
+    if (!pageId) return;
+    const stroke = await getStroke(client.sessionId, pageId, parsed.data.strokeId);
+    if (!stroke || !["line", "rectangle", "ellipse", "text"].includes(stroke.tool) || stroke.points.length === 0) return;
+    if (stroke.authorId !== client.user.id && !isBoardModerator(client.teacherId, client.user)) return;
+    const dx = parsed.data.position.x - stroke.points[0]!.x;
+    const dy = parsed.data.position.y - stroke.points[0]!.y;
+    const moved = StrokeSchema.safeParse({ ...stroke, points: stroke.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) });
+    if (!moved.success) return invalid(client);
+    if (!(await updateStroke(client.sessionId, pageId, moved.data))) return;
+    await changed(client.sessionId);
+    await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.moved", { stroke: moved.data, pageId }));
   });
 
   onBoard("whiteboard.stroke.removed", async (client, data) => {

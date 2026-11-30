@@ -9,6 +9,7 @@ import {
   authorityConnected,
   cancelAutoEnd,
   endLiveSession,
+  endIfLastAuthorityLeaves,
   pendingAutoEnd,
   scheduleAutoEnd,
   startAutoEndSweeper,
@@ -70,7 +71,7 @@ export async function classroomCallRoutes(app: FastifyInstance) {
     const { participant, first } = await connectPresence(client.sessionId, client.user);
     classroomHub.send(client, { type: "participants.snapshot", data: { participants: await listPresence(client.sessionId) }, sentAt: Date.now() });
     // Continuidad: si entra una autoridad, se cancela el cierre automático; si entra otro, se le avisa del conteo.
-    if (isCallAuthority(client.user, client.teacherId)) {
+    if (client.user.role === "admin" || client.user.role === "profesor") {
       await cancelAutoEnd(client.sessionId, client.user);
     } else {
       const endsAt = await pendingAutoEnd(client.sessionId);
@@ -91,7 +92,7 @@ export async function classroomCallRoutes(app: FastifyInstance) {
     await markLeft(client.sessionId, client.user.id);
     await setHand(client.sessionId, client.user.id, false).catch(() => undefined);
     // Continuidad: salió la última conexión de una autoridad y no queda otra → cierre automático con gracia.
-    if (isCallAuthority(client.user, client.teacherId) && !(await authorityConnected(client.sessionId, client.teacherId))) {
+    if ((client.user.role === "admin" || client.user.role === "profesor") && !(await authorityConnected(client.sessionId, client.teacherId))) {
       await scheduleAutoEnd(client.sessionId, client.user);
     }
     await classroomHub.broadcast(client.sessionId, {
@@ -152,8 +153,10 @@ export async function classroomCallRoutes(app: FastifyInstance) {
   });
 
   app.post<{ Params: Params }>("/:classroomId/leave", { preHandler: requireUser() }, async (request, reply) => {
-    const session = await resolveLiveSession(request.params.classroomId, request.user!);
-    await markLeft(session.id, request.user!.id);
+    const user = request.user!;
+    const session = await resolveLiveSession(request.params.classroomId, user);
+    await endIfLastAuthorityLeaves(app.log, session.id, { id: user.id, name: user.name, role: user.role });
+    await markLeft(session.id, user.id);
     return reply.status(204).send();
   });
 
