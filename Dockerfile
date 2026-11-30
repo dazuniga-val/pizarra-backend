@@ -12,12 +12,13 @@ RUN apt-get update \
 WORKDIR /app
 
 # 1) Dependencias. `npm ci` ejecuta `postinstall` → `prisma generate`, por eso el esquema va antes.
-COPY package.json package-lock.json prisma.config.ts ./
+#    tsconfig.json también: Prisma lee su `moduleResolution` (NodeNext) para generar imports `.js`;
+#    sin él genera imports `.ts` y el código compilado en dist/ no arranca.
+COPY package.json package-lock.json prisma.config.ts tsconfig.json ./
 COPY prisma ./prisma
 RUN npm ci
 
 # 2) Código fuente y compilación a dist/.
-COPY tsconfig.json ./
 COPY src ./src
 RUN npm run build
 
