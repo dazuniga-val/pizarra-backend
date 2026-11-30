@@ -34,7 +34,23 @@ npm run db:seed                     # datos ficticios de demostración (opcional
 npm run dev                         # http://localhost:4000
 ```
 
-Para que el frontend use la API, crea `.env.local` en la raíz del **repositorio del frontend** con `API_BASE_URL=http://localhost:4000` y reinicia su `npm run dev`. Sin esa variable, el Dashboard Admin usa sus mocks.
+Para que el frontend use la API, crea `.env.local` en la raíz del **repositorio del frontend** con:
+
+```env
+NEXT_PUBLIC_API_URL=http://localhost:4000   # navegador: REST y WebSocket del aula
+API_BASE_URL=http://localhost:4000          # Server Components (dashboards)
+```
+
+Después reinicia su `npm run dev` (http://localhost:3000). Sin esas variables, los módulos usan sus mocks. `CORS_ORIGIN` en el `.env` del backend debe incluir `http://localhost:3000`.
+
+## Documentación del proyecto
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): componentes, tiempo real, persistencia, lápiz, permisos, seguridad, riesgos y decisiones pendientes.
+- [docs/TECNOLOGIAS.md](docs/TECNOLOGIAS.md): justificación de tecnologías (backend, web, móvil, tiempo real, video).
+- [docs/FUNCIONALIDADES-ADICIONALES.md](docs/FUNCIONALIDADES-ADICIONALES.md): funcionalidades adicionales identificadas.
+- [docs/API-MOVIL.md](docs/API-MOVIL.md): contrato para la app móvil (Bearer, REST, WebSocket).
+- [docs/REGISTRO-IA.md](docs/REGISTRO-IA.md): registro de uso de IA.
+- Prueba de concurrencia del lápiz: `npx tsx --env-file=.env scripts/pencil-concurrency.ts`.
 
 Usuarios del seed (contraseña `Demo1234!`): `admin.demo`, `profesor.demo`, `alumno.demo`.
 

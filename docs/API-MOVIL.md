@@ -86,6 +86,10 @@ Authorization: Bearer <token>
 |---|---|---|
 | `GET` | `/auth/me` ✅ | `{ user }`: valida el token al abrir la app. |
 | `POST` | `/auth/logout` | `204`: invalida el token en el servidor. Bórralo también en el dispositivo. |
+| `POST` | `/auth/password/forgot` ✅ | `{ login }` → siempre `200 { ok, message }` (no revela si la cuenta existe). Límite: 3 por identificador y 10 por IP cada 15 min. Genera un token de un solo uso (30 min). |
+| `POST` | `/auth/password/reset` ✅ | `{ token, password }` (mín. 8) → `200 { ok }` · `400 invalid_token` · `422`. Cierra **todas** las sesiones del usuario (los tokens móviles dejan de servir). |
+
+Recuperación de contraseña: no hay servidor de correo. El enlace `${FRONT_URL}/restablecer?token=…` (`FRONT_URL`, por defecto `http://localhost:3000`) se escribe en el log de la API con `app.log.info` (mailer intercambiable en `src/modules/auth/auth.mailer.ts`). La app puede abrir ese enlace web o pedir el token y llamar a `/auth/password/reset`.
 
 Usuarios de demostración (seed local): `admin.demo`, `profesor.demo`, `alumno.demo`. La contraseña está en `prisma/seed.ts` (`DEMO_PASSWORD`).
 
@@ -144,6 +148,7 @@ Una **clase** es la sesión de videollamada con pizarrón. Un **aula** (`classro
 | `POST` | `/classes/:classId/open` | P, A | | `Class` con `liveSessionId`: abre la sesión en vivo |
 | `POST` | `/classes/:classId/close` | P, A | | `Class`: termina la sesión y avisa por WS `class.closed` |
 | `GET` | `/classes/:classId/boards` | T | | `SavedBoard[]` |
+| `POST` | `/classes/join` ✅ | T | `{ code }` | `{ classId, classroomId, title, status }`: canjea el código de una clase con `accessMode: "code"` (programada o abierta). Da acceso al aula durante 24 h aunque no seas del grupo. Si `status` es `"open"`, entra con `classroomId` (sección 4). Errores: `404 invalid_code` · `409 invalid_status`. |
 
 ```ts
 Class = { id, title, status: "scheduled"|"open"|"closed"|"cancelled", accessMode: "group"|"code",
@@ -153,6 +158,22 @@ SavedBoard = { id, title, sessionId, createdAt, createdBy: { id, name } }
 ```
 
 Errores: `422` (fechas: el fin debe ser posterior al inicio) · `403` (el grupo no es tuyo) · `409 invalid_status` · `409 no_classroom` · `409 classroom_busy`.
+
+### 3.5 Aulas (`/classrooms`)
+
+Catálogo de aulas (`src/modules/classrooms`). Comparte el prefijo con Llamada, Pizarrón, Moderación, Lápiz y Pantalla (`/classrooms/:classroomId/<acción>`).
+
+| Método | Ruta | Rol | Cuerpo / query | Respuesta |
+|---|---|---|---|---|
+| `GET` | `/classrooms?groupId` ✅ | T | `groupId` opcional | `{ classrooms: Classroom[] }`: admin todas; profesor y alumno las de sus grupos. |
+| `GET` | `/classrooms/:id/info` ✅ | T | | `{ classroom }` · `403` · `404` |
+| `POST` | `/classrooms` ✅ | A | `{ name, capacity?=61, groupId? }` | `201 { classroom }` |
+| `PATCH` | `/classrooms/:id` ✅ | A | `{ name?, capacity?, groupId? }` | `{ classroom }` |
+
+```ts
+Classroom = { id, name, capacity, group: { id, code, name } | null,
+              liveSession: { id, classId, title, startedAt } | null }
+```
 
 ### 3.4 Perfil (`/profile`)
 
@@ -233,12 +254,12 @@ Reglas:
 
 | Método | Ruta | Quién | Respuesta |
 |---|---|---|---|
-| `GET` | `/classrooms/:id/screen-share` ✅ | T | `{ screenShare: { active, sharerId, sharerName, label, startedAt } }` |
+| `GET` | `/classrooms/:id/screen-share` ✅ | T | `{ screenShare: { active, presenterId, presenterName, startedAt } }` |
 | `POST` | `/classrooms/:id/screen-share/start` | profesor de la sesión | `{ screenShare }` · otro rol: `403 forbidden` ✅ |
 | `POST` | `/classrooms/:id/screen-share/stop` | profesor de la sesión | `{ screenShare }` |
-| `POST` | `/classrooms/:id/screen-share/token` | profesor de la sesión | `501`: reservado para el servidor de video, aún no definido |
+| `POST` | `/classrooms/:id/screen-share/token` | T | `501`: reservado para el servidor de video, aún no definido |
 
-> ⚠️ Hoy existen **dos** implementaciones de pantalla compartida: estos endpoints (Uriel) y los eventos `screenshare.*` de Moderación (Dani), que sí transmiten cuadros JPEG/WEBP. El equipo tiene que elegir una. Mientras tanto, para **ver** la pantalla en el móvil escucha `screenshare.frame` (sección 5.3).
+Hay **una sola** implementación: la de Moderación. Estos endpoints son una fachada REST sobre el mismo estado que `moderation.state.screenShare` (también en `GET /classrooms/:id/moderation`); `start`/`stop` difunden `moderation.state` a la sala. Las **imágenes** solo viajan por WebSocket: para **ver** la pantalla escucha `screenshare.frame` y, para transmitir, envía `screenshare.frame` (sección 5.3). Al entrar con la pantalla activa recibes el último cuadro.
 
 ---
 
@@ -269,7 +290,7 @@ Authorization: Bearer <token>
 
 ### 5.2 Al conectarte recibes
 
-`participants.snapshot` · `whiteboard.state` · `pencil.changed` · `pencil.queue.changed` · `moderation.state` · `screen.share.state`.
+`participants.snapshot` · `whiteboard.state` · `pencil.changed` · `pencil.queue.changed` · `moderation.state` (incluye `screenShare`) · `screenshare.frame` (último cuadro, si hay pantalla compartida).
 
 ### 5.3 Eventos
 
@@ -279,8 +300,7 @@ Authorization: Bearer <token>
 | Pizarrón (requiere el lápiz) | `whiteboard.stroke.started { stroke }` · `whiteboard.stroke.appended { strokeId, points[] }` · `whiteboard.stroke.ended { strokeId }` · `whiteboard.stroke.removed { strokeId }` · `whiteboard.stroke.restored { strokeId }` · `whiteboard.cleared` | Los mismos eventos con el emisor · `whiteboard.state` |
 | Lápiz | `pencil.request` · `pencil.take` · `pencil.release` · `pencil.renew` · `pencil.grant { userId }` · `pencil.revoke` · `pencil.queue.dismiss { userId }` | `pencil.changed` · `pencil.queue.changed` · `pencil.renewed` (solo a ti) |
 | Moderación (solo profesor) | `moderation.mic.lock { userId }` · `moderation.mic.unlock { userId }` · `moderation.mic.lock_all` · `moderation.mic.unlock_all` · `moderation.kick { userId }` · `moderation.whiteboard.set { open }` | `moderation.state` · `moderation.muted { userIds }` · `moderation.kicked { userId }` |
-| Pantalla (Moderación) | `screenshare.start` · `screenshare.stop` · `screenshare.frame { data, width, height }` (máximo 1 cuadro cada 150 ms) | `screenshare.frame` |
-| Pantalla (Clases) | `screen.share.started { label? }` · `screen.share.stopped` | `screen.share.started` · `screen.share.stopped` · `screen.share.state` |
+| Pantalla compartida (solo profesor) | `screenshare.start` · `screenshare.stop` · `screenshare.frame { data: "data:image/jpeg\|webp;base64,…", width, height }` (máximo 1 cuadro cada 150 ms, ≤ 240 000 caracteres) | `moderation.state` (campo `screenShare`) · `screenshare.frame { data, width, height, capturedAt }` · error `not_sharing` |
 | Clases | | `class.closed { classId, sessionId, endedAt }`: cierra la pantalla del aula |
 
 Formato del trazo (el servidor descarta lo que no cumpla):
@@ -310,10 +330,7 @@ Si recibes `moderation.kicked` con tu `userId`, cierra el aula: el servidor rech
 | Falta | Impacto |
 |---|---|
 | Servidor de video (SFU) | No hay audio ni video real entre participantes: solo se transmiten estados (mic/cám) y cuadros de pantalla. |
-| Entrar a una clase con código (`accessMode: "code"`) | El código se guarda, pero no existe el endpoint para canjearlo. |
-| Recuperar contraseña | No existe. |
 | Notificaciones push | No existen (no hay registro de token del dispositivo). |
-| Catálogo de aulas | No hay `GET /classrooms`: el `classroomId` sale del dashboard o de la clase. |
 
 ---
 
