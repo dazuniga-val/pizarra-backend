@@ -33,8 +33,13 @@ type Params = { classroomId: string };
 
 const liveSessions = new WeakMap<FastifyRequest, LiveSession>();
 
-/** Protección CSWSH: el WebSocket solo se acepta desde los orígenes del frontend. */
+/**
+ * Protección CSWSH: el WebSocket solo se acepta desde los orígenes del frontend.
+ * Las apps móviles se autentican con `Authorization: Bearer` (no con cookie) y no envían Origin:
+ * el CSWSH no aplica porque el navegador nunca adjunta ese encabezado por sí solo.
+ */
 function assertAllowedOrigin(request: FastifyRequest) {
+  if (request.headers.authorization?.startsWith("Bearer ")) return;
   const origin = request.headers.origin;
   if (origin ? !env.CORS_ORIGIN.includes(origin) : env.NODE_ENV === "production") {
     throw new HttpError(403, "forbidden", "Origen no permitido.");

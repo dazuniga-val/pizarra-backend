@@ -4,7 +4,7 @@ import { env } from "../../config/env.js";
 import { unauthorized, validationError } from "../../lib/http-errors.js";
 import { authenticate, createSession, destroySession, registerStudent, userFromSession } from "./auth.service.js";
 import { LoginSchema, RegisterSchema } from "./auth.types.js";
-
+import { sessionIdFrom } from "../../auth/session.js";
 /**
  * Módulo Login (responsable: Leo).
  *   POST /api/auth/login     { login, password, remember } → 200 { data: { user } } + cookie httpOnly
@@ -15,6 +15,7 @@ import { LoginSchema, RegisterSchema } from "./auth.types.js";
  *   POST /api/auth/logout    → 204 (borra la sesión en Redis y la cookie)
  *   GET  /api/auth/me        → 200 { data: { user } } · 401 (solo cookie; no usa AUTH_DEV_USER)
  */
+
 function cookieOptions(maxAgeSeconds?: number) {
   return {
     path: "/",
@@ -52,6 +53,19 @@ export async function authRoutes(app: FastifyInstance) {
 
     const user = await authenticate(parsed.data);
     await startSession(request, reply, user.id, parsed.data.remember);
+
+
+    // Si ya había una sesión en este navegador, se invalida (evita fijación de sesión).
+    const previous = sessionIdFrom(request);
+    if (previous) await destroySession(previous);
+
+    const session = await createSession(user.id, parsed.data.remember);
+    if (request.headers["x-client"] === "mobile") {
+      request.log.info({ userId: user.id, client: "mobile" }, "Inicio de sesión");
+      return { data: { user, token: session.id, expiresIn: session.ttlSeconds } };
+    }
+    reply.setCookie(env.SESSION_COOKIE_NAME, session.id, cookieOptions(parsed.data.remember ? session.ttlSeconds : undefined));
+
     request.log.info({ userId: user.id }, "Inicio de sesión");
     return { data: { user } };
   });
@@ -67,14 +81,14 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post("/logout", async (request, reply) => {
-    const sessionId = request.cookies[env.SESSION_COOKIE_NAME];
+    const sessionId = sessionIdFrom(request);
     if (sessionId) await destroySession(sessionId);
     clearSessionCookie(reply);
     return reply.status(204).send();
   });
 
   app.get("/me", async (request, reply) => {
-    const user = await userFromSession(request.cookies[env.SESSION_COOKIE_NAME]);
+    const user = await userFromSession(sessionIdFrom(request));
     if (!user) {
       clearSessionCookie(reply);
       throw unauthorized();

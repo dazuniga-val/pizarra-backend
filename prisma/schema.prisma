@@ -48,8 +48,11 @@ model User {
   status       UserStatus @default(active) @map("estado")
   createdAt    DateTime   @default(now()) @map("creado_en") @db.DateTime(3)
   updatedAt    DateTime   @updatedAt @map("actualizado_en") @db.DateTime(3)
+  // Perfil (responsable: David): ruta relativa del avatar dentro de UPLOADS_DIR.
+  avatarPath   String?    @map("avatar_ruta") @db.VarChar(255)
+  preferences  UserPreference?
 
-  taughtGroups    Group[]              @relation("GroupTeacher")
+  taughtGroups   Group[]              @relation("GroupTeacher")
   memberships     GroupMember[]
   createdClasses  ScheduledClass[]     @relation("ClassCreator")
   participations  SessionParticipant[]
@@ -61,6 +64,22 @@ model User {
   @@index([role])
   @@index([createdAt])
   @@map("usuarios")
+}
+
+// ── Perfil (dominio: Perfil, responsable: David) ─────────────────────────────
+
+model UserPreference {
+  userId         String   @id @map("usuario_id") @db.Char(36)
+  theme          String   @default("system") @map("tema") @db.VarChar(10)
+  language       String   @default("es") @map("idioma") @db.VarChar(5)
+  notifications  Boolean  @default(true) @map("notificaciones")
+  cameraDeviceId String?  @map("camara_dispositivo_id") @db.VarChar(255)
+  micDeviceId    String?  @map("microfono_dispositivo_id") @db.VarChar(255)
+  updatedAt      DateTime @updatedAt @map("actualizado_en") @db.DateTime(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("preferencias_usuario")
 }
 
 // ── Grupos (dominio: Grupos) ─────────────────────────────────────────────────
@@ -100,10 +119,17 @@ model Group {
   @@map("grupos")
 }
 
+/// Rol del miembro dentro del grupo (valores en español, como UserRole).
+enum GroupMemberRole {
+  alumno
+  ayudante
+}
+
 model GroupMember {
-  groupId  String   @map("grupo_id") @db.Char(36)
-  userId   String   @map("usuario_id") @db.Char(36)
-  joinedAt DateTime @default(now()) @map("unido_en") @db.DateTime(3)
+  groupId  String          @map("grupo_id") @db.Char(36)
+  userId   String          @map("usuario_id") @db.Char(36)
+  joinedAt DateTime        @default(now()) @map("unido_en") @db.DateTime(3)
+  role     GroupMemberRole @default(alumno) @map("rol")
 
   group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -138,6 +164,12 @@ enum ClassStatus {
   cancelled @map("cancelada")
 }
 
+/// Módulo Clases (Uriel): acceso por pertenencia al grupo o por código.
+enum ClassAccessMode {
+  group @map("grupo")
+  code  @map("codigo")
+}
+
 /// Clase programada. Modelo `ScheduledClass` porque `class` es palabra reservada en JS.
 model ScheduledClass {
   id             String      @id @default(uuid()) @db.Char(36)
@@ -147,6 +179,9 @@ model ScheduledClass {
   scheduledStart DateTime    @map("inicio_programado") @db.DateTime(3)
   scheduledEnd   DateTime?   @map("fin_programado") @db.DateTime(3)
   status         ClassStatus @default(scheduled) @map("estado")
+  /// Módulo Clases (Uriel): cómo se entra a la clase y código opcional.
+  accessMode     ClassAccessMode @default(group) @map("modo_acceso")
+  accessCode     String?         @unique @map("codigo_acceso") @db.VarChar(12)
   createdById    String      @map("creado_por") @db.Char(36)
   createdAt      DateTime    @default(now()) @map("creado_en") @db.DateTime(3)
   updatedAt      DateTime    @updatedAt @map("actualizado_en") @db.DateTime(3)

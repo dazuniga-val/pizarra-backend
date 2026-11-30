@@ -31,8 +31,21 @@ async function findActiveUser(where: { id: string } | { username: string }): Pro
   return user && user.status === "active" ? { id: user.id, name: user.name, role: user.role } : null;
 }
 
+/**
+ * Id de sesión del cliente. Web: cookie httpOnly. Móvil (REST): `Authorization: Bearer <id>`.
+ * Ambos apuntan a la misma clave Redis `session:<id>`; ningún módulo necesita cambiar.
+ */
+export function sessionIdFrom(request: FastifyRequest): string | undefined {
+  const header = request.headers.authorization;
+  if (header?.startsWith("Bearer ")) {
+    const token = header.slice(7).trim();
+    if (token) return token;
+  }
+  return request.cookies[env.SESSION_COOKIE_NAME];
+}
+
 async function resolveUser(request: FastifyRequest): Promise<AuthUser | null> {
-  const sessionId = request.cookies[env.SESSION_COOKIE_NAME];
+  const sessionId = sessionIdFrom(request);
   if (sessionId) {
     const session = await getJson<StoredSession>(sessionKey(sessionId));
     return session ? findActiveUser({ id: session.userId }) : null;

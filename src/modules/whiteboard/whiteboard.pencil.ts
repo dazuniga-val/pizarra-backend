@@ -9,7 +9,12 @@ import { redis } from "../../lib/redis.js";
  *   y, al cambiarlo, difunde en la sala el mensaje `pencil.changed` con ese mismo objeto.
  * Mientras la clave no exista, el lápiz lo tiene el profesor de la sesión (regla por defecto).
  */
-export type PencilState = { holderId: string | null; holderName: string | null };
+export type PencilState = {
+  holderId: string | null;
+  holderName: string | null;
+  /** Opcional (Control del lápiz): epoch ms en que caduca la posesión; `null`/ausente = sin caducidad. */
+  expiresAt?: number | null;
+};
 
 export const pencilKey = (sessionId: string) => `pencil:${sessionId}`;
 

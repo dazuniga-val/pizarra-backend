@@ -11,3 +11,6 @@ src/generated/
 .vscode/
 .idea/
 .DS_Store
+
+# Fotos de perfil subidas (módulo Perfil)
+uploads/
