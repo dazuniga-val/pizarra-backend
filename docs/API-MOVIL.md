@@ -326,12 +326,16 @@ Authorization: Bearer <token>
 Formato del trazo (el servidor descarta lo que no cumpla):
 
 ```ts
-Stroke = { id: string /* lo genera el cliente, máx. 64 */, tool: "pen"|"eraser"|"line"|"rectangle"|"ellipse",
-           color: "#0f172a"|"#2563eb"|"#dc2626"|"#16a34a"|"#f59e0b", width: number /* entero: 1-32; borrador: 1-64 */,
-           points: { x: number, y: number }[] /* máx. 5000 por trazo, 500 por evento */ }
+Stroke = { id: string /* máx. 64 */, authorId: string,
+           tool: "pen"|"eraser"|"line"|"rectangle"|"ellipse"|"text"|"bucket",
+           color: string /* hexadecimal #RRGGBB */, width: number /* entero: 1-32; borrador: 1-64 */,
+           points: { x: number, y: number }[] /* máx. 5000 por trazo, 500 por evento */,
+           text?: string, fill?: boolean }
 ```
 
 Las coordenadas van en el **lienzo lógico de 1600×900**. Escálalas al tamaño de la pantalla del teléfono.
+
+`bucket` contiene exactamente un punto inicial. Se envía como `whiteboard.stroke.restored { stroke, pageId }`, en el orden de las demás operaciones. Los rellenos nuevos guardan `fillMask`, con intervalos en base 36 sobre la cuadrícula de 1600×900; los campos opcionales `fillAnchorId` y `fillAnchorPoint` permiten desplazarla junto con una figura. `brushStyle` indica el estilo del lápiz. Para deshacer se elimina el identificador de la operación. Los clientes móviles deben implementar estos campos y colores hexadecimales antes de usar tableros que los contengan; el contrato completo de confirmación está en `src/modules/whiteboard/MOBILE.md`.
 
 Si recibes `moderation.kicked` con tu `userId`, cierra el aula: el servidor rechazará que vuelvas a entrar a esa sesión.
 

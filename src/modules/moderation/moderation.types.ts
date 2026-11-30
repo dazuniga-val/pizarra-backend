@@ -22,6 +22,7 @@ export type ModerationState = {
   floor: string[];
   /** Cola de manos levantadas, en orden de llegada. */
   handQueue: HandRaise[];
+  micRequests: string[];
 };
 
 export type HandRaise = { userId: string; raisedAt: string };

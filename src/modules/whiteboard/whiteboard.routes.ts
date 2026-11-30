@@ -1,4 +1,6 @@
 import { mobileWhiteboardRoutes } from "./whiteboard.mobile.js";
+import { redis } from "../../lib/redis.js";
+import { z } from "zod";
 import { discardActiveStroke } from "./whiteboard.store.js";
 import type { FastifyInstance } from "fastify";
 import { requireUser } from "../../auth/session.js";
@@ -129,6 +131,20 @@ export async function whiteboardRoutes(app: FastifyInstance) {
       data: { ...state, pencil, teacherId: client.teacherId },
       sentAt: Date.now(),
     });
+    const style = await redis.get(`whiteboard:${client.sessionId}:style`);
+    classroomHub.send(client, { type: "whiteboard.style", data: { style: style ?? "white" }, sentAt: Date.now() });
+  });
+
+  onBoard("whiteboard.style.set", async (client, data) => {
+    if (!requireModerator(client, "cambiar el estilo del pizarrón")) return;
+    const parsed = z.object({ style: z.enum(["white", "chalk", "black", "cream"]) }).strict().safeParse(data);
+    if (!parsed.success) return invalid(client);
+    await redis.set(`whiteboard:${client.sessionId}:style`, parsed.data.style, "EX", 86400);
+    await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.style", parsed.data));
+  });
+  onBoard("whiteboard.style.get", async (client) => {
+    const style = await redis.get(`whiteboard:${client.sessionId}:style`);
+    classroomHub.send(client, { type: "whiteboard.style", data: { style: style ?? "white" }, sentAt: Date.now() });
   });
 
   // Si el autor se desconecta a mitad de un trazo, los demás lo descartan. Si era el último, se guarda una versión.

@@ -99,4 +99,15 @@ describe("palabra, manos y cierre automático (Redis real)", () => {
     await Promise.all([sweepAutoEnd(null, later), sweepAutoEnd(null, later)]);
     assert.equal(await pendingAutoEnd(sessionId), null);
   });
+
+  test("solicitudes de micrófono se conservan, cancelan y se retiran al otorgar la palabra", async () => {
+    await moderation.setMicRequest(sessionId, "mic-a", true);
+    await moderation.setMicRequest(sessionId, "mic-b", true);
+    await moderation.setMicRequest(sessionId, "mic-a", true);
+    assert.deepEqual((await moderation.getModerationState(sessionId)).micRequests, ["mic-a", "mic-b"]);
+    await moderation.grantFloor(sessionId, ["mic-a"]);
+    assert.deepEqual((await moderation.getModerationState(sessionId)).micRequests, ["mic-b"]);
+    await moderation.setMicRequest(sessionId, "mic-b", false);
+    assert.deepEqual((await moderation.getModerationState(sessionId)).micRequests, []);
+  });
 });

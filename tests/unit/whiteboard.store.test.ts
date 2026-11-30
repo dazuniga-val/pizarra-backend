@@ -22,6 +22,33 @@ const stroke = (id: string, width = 4, tool: Stroke["tool"] = "pen"): Stroke => 
 });
 
 describe("whiteboard (Redis real)", () => {
+  test("acepta colores hexadecimales y valida el punto del bote", () => {
+    const bucket = { ...stroke("fill"), tool: "bucket", color: "#ab12Ef" };
+    assert.ok(StrokeSchema.safeParse(bucket).success);
+    assert.ok(!StrokeSchema.safeParse({ ...bucket, color: "red" }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...bucket, color: "#11223344" }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...bucket, points: [] }).success);
+    assert.ok(StrokeSchema.safeParse({ ...bucket, fillMask: "0:2,a:3", fillAnchorId: "shape", fillAnchorPoint: { x: 10, y: 20 } }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...bucket, fillMask: "zzzzzz:1" }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...bucket, fillMask: "0:4,2:3" }).success);
+    assert.ok(StrokeSchema.safeParse({ ...stroke("chalk"), brushStyle: "chalk" }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...stroke("chalk"), brushStyle: "unknown" }).success);
+  });
+
+  test("recupera un relleno con color personalizado", async () => {
+    const tempSession = `test-bucket-${randomUUID()}`;
+    try {
+      const bucket = StrokeSchema.parse({ ...stroke("fill"), tool: "bucket", color: "#ab12ef" });
+      assert.equal(await store.putStroke(tempSession, store.DEFAULT_PAGE_ID, bucket), true);
+      const recovered = (await store.boardContent(tempSession)).pages[0].strokes[0];
+      assert.equal(recovered?.tool, "bucket");
+      assert.equal(recovered?.color, "#ab12ef");
+      assert.deepEqual(recovered?.points, [{ x: 1, y: 1 }]);
+    } finally {
+      const keys = await redis.keys(`whiteboard:${tempSession}:*`);
+      if (keys.length) await redis.del(...keys);
+    }
+  });
   test("valida texto y símbolos matemáticos con una posición", () => {
     const text = { ...stroke("texto"), tool: "text", text: "x² + y² = z²" };
     assert.ok(StrokeSchema.safeParse(text).success);

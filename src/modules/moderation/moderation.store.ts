@@ -22,6 +22,7 @@ const kickedKey = (sessionId: string) => `moderation:${sessionId}:kicked`;
 const frameKey = (sessionId: string) => `moderation:${sessionId}:frame`;
 const floorKey = (sessionId: string) => `moderation:${sessionId}:floor`;
 const handsKey = (sessionId: string) => `moderation:${sessionId}:hands`;
+const micRequestsKey = (sessionId: string) => `moderation:${sessionId}:mic-requests`;
 
 type Stage = Pick<ModerationState, "whiteboardOpen" | "screenShare">;
 
@@ -35,15 +36,23 @@ async function readStage(sessionId: string): Promise<Stage> {
 }
 
 export async function getModerationState(sessionId: string): Promise<ModerationState> {
-  const [stage, lockedMics, floor, hands] = await Promise.all([
+  const [stage, lockedMics, floor, hands, micRequests] = await Promise.all([
     readStage(sessionId),
     redis.smembers(lockedKey(sessionId)),
     redis.smembers(floorKey(sessionId)),
     redis.zrange(handsKey(sessionId), 0, -1, "WITHSCORES"),
+    redis.zrange(micRequestsKey(sessionId), 0, -1),
   ]);
   const handQueue: HandRaise[] = [];
   for (let i = 0; i < hands.length; i += 2) handQueue.push({ userId: hands[i]!, raisedAt: new Date(Number(hands[i + 1])).toISOString() });
-  return { ...stage, lockedMics, floor, handQueue };
+  return { ...stage, lockedMics, floor, handQueue, micRequests };
+}
+
+export async function setMicRequest(sessionId: string, userId: string, requested: boolean) {
+  if (requested) {
+    await redis.zadd(micRequestsKey(sessionId), "NX", Date.now(), userId);
+    await redis.expire(micRequestsKey(sessionId), TTL_SECONDS);
+  } else await redis.zrem(micRequestsKey(sessionId), userId);
 }
 
 export async function updateStage(sessionId: string, change: Partial<Stage>): Promise<void> {
@@ -116,6 +125,7 @@ export async function clearFrame(sessionId: string): Promise<void> {
 
 /** Da la palabra: desbloquea el micrófono, lo registra en `floor` y baja la mano. */
 export async function grantFloor(sessionId: string, userIds: string[]): Promise<void> {
+  if (userIds.length) await redis.zrem(micRequestsKey(sessionId), ...userIds);
   if (userIds.length === 0) return;
   await redis.srem(lockedKey(sessionId), ...userIds);
   await redis.sadd(floorKey(sessionId), ...userIds);
@@ -146,5 +156,5 @@ export async function setHand(sessionId: string, userId: string, raised: boolean
 
 /** Borra todo el estado de moderación de la sesión (al finalizar la clase). */
 export async function clearModeration(sessionId: string): Promise<void> {
-  await redis.del(stageKey(sessionId), lockedKey(sessionId), kickedKey(sessionId), frameKey(sessionId), floorKey(sessionId), handsKey(sessionId));
+  await redis.del(stageKey(sessionId), lockedKey(sessionId), kickedKey(sessionId), frameKey(sessionId), floorKey(sessionId), handsKey(sessionId), micRequestsKey(sessionId));
 }

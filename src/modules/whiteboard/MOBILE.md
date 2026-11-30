@@ -56,3 +56,7 @@ Las escrituras usan las mismas claves por página que WS y marcan el tablero dir
 para el autoguardado. Se conservan las reglas actuales del equipo: docente de la
 sesión/admin pueden dibujar sin tener el lápiz; los alumnos requieren su turno.
 Los límites de formato/grosor se heredan de `whiteboard.schemas.ts`.
+
+## Compatibilidad con colores, relleno y estilos de trazo
+
+`color` acepta `#RRGGBB`; `brushStyle` puede ser `pencil`, `brush`, `chalk` o `crayon` para trazos de lápiz. `bucket` representa un relleno y requiere un punto. Los rellenos web nuevos incluyen `fillMask` (intervalos en base 36 sobre la cuadrícula 1600×900) y, si corresponden a una figura, `fillAnchorId` y `fillAnchorPoint`. Los clientes deben conservar esos campos y dibujar la máscara para reproducir los rellenos. Los trazos sin esos campos siguen siendo válidos. Las operaciones confirmadas aceptan estos campos con las mismas validaciones que WebSocket y los devuelven en el ACK y el broadcast.

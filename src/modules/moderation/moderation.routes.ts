@@ -16,6 +16,7 @@ import {
   revokeFloor,
   saveFrame,
   setHand,
+  setMicRequest,
   unlockMics,
   updateStage,
 } from "./moderation.store.js";
@@ -130,12 +131,28 @@ export async function moderationRoutes(app: FastifyInstance) {
   // Si quien presenta sale (última conexión), la pantalla compartida termina para todos.
   classroomHub.onLeave(async (client) => {
     if (classroomHub.localConnectionsOf(client.sessionId, client.user.id) > 0) return;
+    await setMicRequest(client.sessionId, client.user.id, false);
+    await broadcastState(client);
     const state = await getModerationState(client.sessionId);
     if (!state.screenShare.active || state.screenShare.presenterId !== client.user.id) return;
     await stopScreenShare(app.log, client.sessionId, client.user);
   });
 
   // ── Palabra y micrófonos ──
+  classroomHub.on("moderation.mic.request", async (client, data) => {
+    const requested = (data as { requested?: unknown } | null)?.requested;
+    if (typeof requested !== "boolean" || isCallAuthority(client.user, client.teacherId)) return invalid(client);
+    if (requested && await hasFloor(client.sessionId, client.user.id)) return;
+    await setMicRequest(client.sessionId, client.user.id, requested);
+    await broadcastState(client);
+  });
+  classroomHub.on("moderation.mic.dismiss", async (client, data) => {
+    if (!requireTeacher(client)) return;
+    const parsed = TargetSchema.safeParse(data);
+    if (!parsed.success) return invalid(client);
+    await setMicRequest(client.sessionId, parsed.data.userId, false);
+    await broadcastState(client);
+  });
   const onRevoke = async (client: RealtimeClient, data: unknown) => {
     if (!requireTeacher(client)) return;
     const parsed = TargetSchema.safeParse(data);
