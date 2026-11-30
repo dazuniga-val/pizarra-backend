@@ -70,3 +70,11 @@ export async function resolveLiveSession(classroomId: string, user: AuthUser): P
     teacher,
   };
 }
+
+/**
+ * Autoridad de la llamada (RN-MOD-001 ampliada): el profesor de la sesión Y cualquier admin.
+ * Moderan sin pedir la palabra, nunca quedan con micrófono bloqueado y su presencia mantiene viva la clase.
+ */
+export function isCallAuthority(user: { id: string; role: string }, teacherId: string | null): boolean {
+  return user.role === "admin" || (teacherId !== null && user.id === teacherId);
+}

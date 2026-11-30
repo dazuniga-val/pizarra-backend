@@ -45,16 +45,16 @@ Criterios: (1) captura de cámara y WebRTC con SDK de SFU; (2) Canvas fluido con
 
 Recomendación (no vinculante): React Native + Expo, por la afinidad con TypeScript. Sea cual sea la elección, el contrato ya existe y se probó con un token móvil: [API-MOVIL.md](API-MOVIL.md) (Bearer, REST y el mismo WebSocket).
 
-## 5. Video — Pendiente: SFU
+## 5. Video — Decisión tomada: LiveKit (SFU autoalojado)
 
 - **Problema**: 60 alumnos + profesor con cámara encendida. En una malla P2P cada cliente subiría 60 flujos, lo que es inviable.
 - **Opciones**:
-  - **LiveKit** (propuesto): SFU open source en Go, autohospedable en Docker, simulcast y *dynacast*, SDKs para web, RN y Flutter, tokens JWT que firma nuestro backend.
+  - **LiveKit** (elegido): SFU open source en Go, autohospedable en Docker, simulcast y *dynacast*, SDKs para web, RN y Flutter, tokens JWT que firma nuestro backend.
   - **mediasoup**: librería Node muy eficiente, pero hay que construir la señalización y el cliente.
   - **Jitsi**: completo, pero menos fácil de integrar como componente.
   - **Servicios gestionados** (Daily, Agora, Twilio): rápidos de integrar, pero con costo y dependencia del proveedor.
 - **Criterio decisivo**: escala a 61 con simulcast (cada cliente se suscribe a miniaturas de baja resolución y a la imagen del profesor en alta), costo cero y la posibilidad de compartir pantalla por la misma vía (sustituiría a los fotogramas por WebSocket).
-- **Estado**: falta que el equipo apruebe la dependencia. Integración prevista en `POST /api/classrooms/:id/screen-share/token` (hoy responde 501) más un endpoint de token de cámara.
+- **Estado**: implementado. Servicio `livekit` (imagen `livekit/livekit-server`, config `docker/livekit/livekit.yaml`, puertos 7880 ws · 7881 tcp · 7882 udp). Backend: `livekit-server-sdk` en `src/modules/media` (`POST /api/classrooms/:id/media/token`; `screen-share/token` devuelve el mismo token). Web: `livekit-client` en `features/classroom-call` (hook `useLiveKitRoom`). Móvil: `livekit_client` (Flutter) o `@livekit/react-native`.
 
 ## 6. Infraestructura
 

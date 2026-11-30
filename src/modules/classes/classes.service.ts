@@ -3,7 +3,7 @@ import type { AuthUser } from "../../auth/session.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import { HttpError, forbidden, validationError } from "../../lib/http-errors.js";
 import { prisma } from "../../lib/prisma.js";
-import { classroomHub } from "../../realtime/classroom-hub.js";
+import { endLiveSession } from "./classes.session-end.js";
 import type { ClassDto, CreateClassInput, ListQuery, SavedBoardDto, UpdateClassInput } from "./classes.types.js";
 
 /**
@@ -201,26 +201,17 @@ export async function openClass(id: string, user: AuthUser): Promise<ClassDto> {
   return toDto(await findVisible(id, user), user);
 }
 
-/** Cierra la clase: finaliza sus sesiones abiertas y avisa a la sala con `class.closed`. */
+/**
+ * Cierra la clase: finaliza sus sesiones abiertas con `endLiveSession` (difunde `class.closed`,
+ * elimina la sala de LiveKit) y marca la clase como cerrada.
+ */
 export async function closeClass(id: string, user: AuthUser): Promise<ClassDto> {
   const current = await findManageable(id, user);
   if (current.status !== "open") throw new HttpError(409, "invalid_status", "La clase no está abierta.");
 
   const live = await prisma.classSession.findMany({ where: { classId: id, endedAt: null }, select: { id: true } });
-  const now = new Date();
-  await prisma.$transaction([
-    prisma.classSession.updateMany({ where: { classId: id, endedAt: null }, data: { endedAt: now } }),
-    prisma.scheduledClass.update({ where: { id }, data: { status: "closed" } }),
-  ]);
-
-  for (const session of live) {
-    await classroomHub.broadcast(session.id, {
-      type: "class.closed",
-      data: { classId: id, sessionId: session.id, endedAt: now.toISOString() },
-      senderId: user.id,
-      senderRole: user.role,
-      sentAt: Date.now(),
-    });
-  }
+  const actor = { id: user.id, name: user.name, role: user.role };
+  for (const session of live) await endLiveSession(null, session.id, actor, "closed_by_host");
+  await prisma.scheduledClass.updateMany({ where: { id, status: "open" }, data: { status: "closed" } });
   return toDto(await findVisible(id, user), user);
 }

@@ -19,6 +19,7 @@ import { profileRoutes } from "./modules/profile/profile.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
 import { catalogRoutes } from "./modules/catalog/catalog.routes.js";
 import { classroomsRoutes } from "./modules/classrooms/classrooms.routes.js";
+import { mediaRoutes } from "./modules/media/media.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -74,6 +75,7 @@ export async function buildApp() {
   await app.register(usersRoutes, { prefix: "/api/users" });
   await app.register(catalogRoutes, { prefix: "/api/catalog" });
   await app.register(classroomsRoutes, { prefix: "/api/classrooms" });
+  await app.register(mediaRoutes, { prefix: "/api/classrooms" });
 
   return app;
 }

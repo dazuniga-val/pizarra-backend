@@ -204,6 +204,7 @@ Flujo recomendado:
 1. GET  /classrooms/:classroomId/session   → valida el acceso sin entrar (pantalla "lobby")
 2. POST /classrooms/:classroomId/join      → registra la asistencia y valida el cupo
 3. WS   /classrooms/:classroomId/ws        → tiempo real (sección 5)
+   POST /classrooms/:classroomId/media/token → audio y video con LiveKit (sección 4.3)
 4. GET  /classrooms/:classroomId/whiteboard, /pencil, /moderation, /screen-share → estado inicial
 5. POST /classrooms/:classroomId/leave     → al salir (204)
 ```
@@ -257,9 +258,28 @@ Reglas:
 | `GET` | `/classrooms/:id/screen-share` ✅ | T | `{ screenShare: { active, presenterId, presenterName, startedAt } }` |
 | `POST` | `/classrooms/:id/screen-share/start` | profesor de la sesión | `{ screenShare }` · otro rol: `403 forbidden` ✅ |
 | `POST` | `/classrooms/:id/screen-share/stop` | profesor de la sesión | `{ screenShare }` |
-| `POST` | `/classrooms/:id/screen-share/token` | T | `501`: reservado para el servidor de video, aún no definido |
+| `POST` | `/classrooms/:id/screen-share/token` | T | Igual que `POST /classrooms/:id/media/token` (sección 4.3) |
 
 Hay **una sola** implementación: la de Moderación. Estos endpoints son una fachada REST sobre el mismo estado que `moderation.state.screenShare` (también en `GET /classrooms/:id/moderation`); `start`/`stop` difunden `moderation.state` a la sala. Las **imágenes** solo viajan por WebSocket: para **ver** la pantalla escucha `screenshare.frame` y, para transmitir, envía `screenshare.frame` (sección 5.3). Al entrar con la pantalla activa recibes el último cuadro.
+
+### 4.3 Audio y video (LiveKit) ✅
+
+| Método | Ruta | Quién | Respuesta |
+|---|---|---|---|
+| `POST` | `/classrooms/:id/media/token` | T (no expulsado) | `{ url, token, room, micLocked }` · `403 kicked` · `409 ended` |
+
+- `url`: servidor LiveKit (`ws://localhost:7880` en desarrollo; desde un emulador o teléfono usa la IP del equipo y ajusta `rtc.node_ip` en `docker/livekit/livekit.yaml`). `room` = id de la sesión en vivo.
+- La **identidad** en LiveKit es el **id del usuario**: empareja las pistas remotas con `Participant.id`. `metadata` = `{ role, isTeacher }`.
+- Permisos: suscribirse a todo; publicar `camera`; `microphone` para la autoridad o cuando se concede la palabra; `screen_share` para profesor de la sesión o admin. El token dura 2 h (LiveKit lo renueva mientras sigues conectado).
+- `micLocked: true` (o el evento `moderation.muted`): mantén el micrófono silenciado. Al expulsarte, el servidor te saca de la sala de LiveKit y ya no emite tokens (`403 kicked`).
+- SDKs: Flutter `livekit_client`; React Native `@livekit/react-native` + `livekit-client`. Activa `adaptiveStream` y `dynacast` y publica la cámara con simulcast (61 personas).
+
+```dart
+final room = Room(roomOptions: const RoomOptions(adaptiveStream: true, dynacast: true));
+await room.connect(data['url'], data['token']);
+await room.localParticipant?.setCameraEnabled(true);
+await room.localParticipant?.setMicrophoneEnabled(!data['micLocked']);
+```
 
 ---
 
@@ -307,7 +327,7 @@ Formato del trazo (el servidor descarta lo que no cumpla):
 
 ```ts
 Stroke = { id: string /* lo genera el cliente, máx. 64 */, tool: "pen"|"eraser"|"line"|"rectangle"|"ellipse",
-           color: "#0f172a"|"#2563eb"|"#dc2626"|"#16a34a"|"#f59e0b", width: 2|4|8,
+           color: "#0f172a"|"#2563eb"|"#dc2626"|"#16a34a"|"#f59e0b", width: number /* entero: 1-32; borrador: 1-64 */,
            points: { x: number, y: number }[] /* máx. 5000 por trazo, 500 por evento */ }
 ```
 
@@ -329,7 +349,6 @@ Si recibes `moderation.kicked` con tu `userId`, cierra el aula: el servidor rech
 
 | Falta | Impacto |
 |---|---|
-| Servidor de video (SFU) | No hay audio ni video real entre participantes: solo se transmiten estados (mic/cám) y cuadros de pantalla. |
 | Notificaciones push | No existen (no hay registro de token del dispositivo). |
 
 ---
@@ -342,3 +361,9 @@ T=$(curl -s -X POST $A/auth/login -H 'content-type: application/json' -H 'X-Clie
      -d '{"login":"alumno.demo","password":"<DEMO_PASSWORD>"}' | jq -r .data.token)
 curl -s $A/student/dashboard -H "Authorization: Bearer $T" | jq
 ```
+
+## Actualización: pizarrón y control de clase
+
+El profesor de la sesión y los administradores pueden enviar `whiteboard.page.add`, `whiteboard.page.switch { pageId }` y `whiteboard.page.remove { pageId }`. El servidor difunde `whiteboard.page.added`, `whiteboard.page.switched` y `whiteboard.page.removed` con páginas, página actual y trazos. Incluye `pageId` en los eventos de dibujo para detectar cambios de página. `POST /classrooms/:id/whiteboard/save` acepta `scope` (`all` o `page`) y `pageId` opcional. `GET /classrooms/:id/whiteboard/versions` y `/versions/:versionId` consultan versiones automáticas para profesor o admin.
+
+Los alumnos ingresan sin la palabra. Levantan la mano con `participant.update`; la autoridad usa `moderation.floor.grant`, `moderation.floor.revoke` y `moderation.hand.lower` con `{ userId }`. `moderation.state` incluye `floor` y `handQueue`. `POST /classrooms/:id/end` finaliza la sesión. Los eventos `class.ending`, `class.ending_cancelled` y `class.closed` informan sobre el cierre.

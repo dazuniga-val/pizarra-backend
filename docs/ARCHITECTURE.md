@@ -19,7 +19,7 @@ flowchart LR
   end
   REDIS[("Redis 7<br/>sesiones · pizarrón vivo · lápiz (Lua)<br/>presencia · moderación · pub/sub")]
   MYSQL[("MySQL 8 · Prisma 7<br/>usuarios, grupos, clases, sesiones,<br/>eventos, tableros guardados")]
-  SFU["SFU de video<br/>(pendiente: LiveKit propuesto)"]
+  SFU["LiveKit SFU (Docker)<br/>audio y video de hasta 61"]
 
   WEB -- "HTTPS + cookie httpOnly" --> REST
   MOB -- "HTTPS + Bearer" --> REST
@@ -30,8 +30,9 @@ flowchart LR
   MODS --> REDIS
   MODS --> MYSQL
   HUB <-- "pub/sub realtime:classroom:<sesión>" --> REDIS
-  WEB -. "WebRTC (pendiente)" .-> SFU
-  MOB -. "WebRTC (pendiente)" .-> SFU
+  WEB -- "WebRTC (token de /media/token)" --> SFU
+  MOB -- "WebRTC (livekit_client / @livekit/react-native)" --> SFU
+  MODS -- "RoomService (expulsión)" --> SFU
 ```
 
 - **Web** (`pizarra_frontend`): Next.js 16 con App Router, React 19, Tailwind 4. Cada módulo vive en `features/<module>/` con la estructura `components / hooks / services / types / utils / docs`. El pizarrón se dibuja con Canvas 2D de forma imperativa, fuera del ciclo de render de React.
@@ -50,11 +51,12 @@ flowchart LR
 | student-dashboard | `/api/student/dashboard` | Clases de hoy y próximas, y grupos del alumno | Implementado |
 | groups | `/api/groups` | CRUD de grupos, miembros, categorías, código de inscripción, `POST /join` y `/mine` | Implementado |
 | classes | `/api/classes` | Programación de clases (`clases_programadas`) y modo de acceso | Implementado |
-| classroom-call | `/api/classrooms/:id/session · join · leave · ws` | Sesión en vivo, aforo (60 alumnos + profesor), presencia y conexión WebSocket | Implementado (sin transporte de video, ver §9) |
+| classroom-call | `/api/classrooms/:id/session · join · leave · ws` | Sesión en vivo, aforo (60 alumnos + profesor), presencia y conexión WebSocket | Implementado (audio/video por el módulo media) |
 | whiteboard | eventos `whiteboard.*`, `GET /:id/whiteboard`, `POST /:id/whiteboard/save` | Trazos en tiempo real, borrar/rehacer, guardar en MySQL | Implementado |
 | pencil-control | eventos `pencil.*`, `/:id/pencil/*` | Un solo poseedor del lápiz, cola de solicitudes, otorgar y revocar | Implementado |
 | moderation | eventos `moderation.*`, `GET /:id/moderation` | Expulsar, bloquear micrófono (individual o a todos), permiso de pizarrón. Además transmite fotogramas de pantalla (`screenshare.*`) | Implementado |
-| screen-share | `/:id/screen-share` (`start`, `stop`, `token`→501) | Estado de "pantalla compartida" para el futuro SFU | Parcial |
+| screen-share | `/:id/screen-share` (`start`, `stop`, `token`) | Estado de "pantalla compartida"; `token` delega en media | Implementado |
+| media | `/api/classrooms/:id/media/token` | Token JWT de LiveKit (sala = sesión, identidad = usuario; pantalla solo el profesor). Al expulsar, retira al usuario de la sala | Implementado |
 | profile | `/api/profile/me`, avatar | Datos propios, preferencias y avatar (máx. 2 MB) | Implementado |
 | users (admin) | — | Alta, baja y edición de usuarios | **No existe en el backend** |
 | catálogo de aulas / reportes | — | CRUD de `salones` y reportes exportables | **No existe en el backend** |
@@ -89,7 +91,7 @@ Vocabulario acordado por el equipo: **aula = salón** (registro físico o lógic
 2. Cada trazo se envía como `stroke.started` → `stroke.appended` (lotes de puntos cada ~150 ms) → `stroke.ended`. Al terminar se guarda en Redis y su orden queda fijado por el contador.
 3. Borrar, deshacer y rehacer (`stroke.removed/restored`, `cleared`) modifican el estado de Redis y se difunden a la sala.
 4. `POST /api/classrooms/:id/whiteboard/save` (solo profesor o admin) guarda una instantánea en MySQL. `GET /:id/whiteboard` devuelve el estado.
-5. Riesgo: si Redis se reinicia durante una clase, se pierde lo que no se guardó. Redis corre con `appendonly yes` y el profesor puede guardar cuando quiera. El guardado automático periódico está pendiente.
+5. Riesgo: si Redis se reinicia durante una clase, se pierde lo que no se guardó. Redis corre con `appendonly yes` y el profesor puede guardar cuando quiera. El autoguardado de versiones está implementado; la recuperación del estado vivo tras pérdida de Redis requiere validación.
 
 ## 6. Algoritmo del lápiz
 
@@ -137,22 +139,22 @@ Todas las rutas usan `requireUser(...roles)`. El alcance de los datos lo decide 
 
 | Riesgo | Impacto | Mitigación |
 |---|---|---|
-| **Video de 61 cámaras sin SFU**: hoy el cliente solo muestra la cámara propia (`getUserMedia`); no hay transporte WebRTC | Alto: el requisito central está incompleto | Adoptar un SFU (LiveKit propuesto). `POST /screen-share/token` queda como punto de integración |
-| Una malla P2P con 61 participantes es inviable | Alto | Descartada: se usará SFU con simulcast y suscripción selectiva |
+| **Video de 61 cámaras**: carga de subida y CPU en los clientes | Alto | SFU LiveKit con simulcast (180p/360p), adaptiveStream (solo se reciben los mosaicos visibles y a su tamaño) y dynacast. En producción: TLS, TURN y un servidor dimensionado |
+| Una malla P2P con 61 participantes es inviable | Alto | Descartada: se usa el SFU LiveKit |
 | Redis es punto único de falla (sesiones, lápiz, pizarrón, pub/sub) | Alto | AOF, healthcheck, modo degradado de una sola instancia, guardado en MySQL. En producción: Redis gestionado o Sentinel |
 | Superar los 150 ms de render con muchos trazos | Medio | Lotes de 150 ms, render bajo demanda con rAF, caché de trazos terminados y `RenderMetricsPanel` para medirlo |
 | Mensajes enormes o maliciosos | Medio | Zod, `maxPayload` de 256 KB, límites de puntos, emisor asignado por el servidor |
 | Lápiz bloqueado si su poseedor se desconecta | Medio | `onLeave` + TTL de 60 s + revocación por el profesor |
-| Fotogramas de pantalla por WebSocket saturan la sala | Medio | Límite de frecuencia. Es una solución temporal hasta tener el SFU |
-| Faltan pruebas automatizadas (sin script `test` en los dos repos) | Medio | Script de concurrencia del lápiz y pruebas manuales documentadas. Pendiente agregar una suite |
+| Fotogramas de pantalla por WebSocket saturan la sala | Medio | Límite de frecuencia. Pendiente migrarla a la pista `screen_share` de LiveKit (el token del profesor ya la permite) |
+| La cobertura automatizada de integración aún es parcial | Medio | Script de concurrencia del lápiz y pruebas manuales documentadas. Pendiente agregar una suite |
 | Contratos de tipos duplicados entre la web y el backend | Bajo | Regla de cambiar los dos repos a la vez (AGENTS.md §5) |
 
 ## 10. Decisiones tomadas y pendientes
 
-**Tomadas**: Node + Fastify + Prisma + MySQL + Redis; un WebSocket propio por aula con Redis pub/sub; Canvas 2D; lápiz con Lua y TTL; cookie para la web y Bearer para el móvil; fotogramas de pantalla por el canal de moderación en lugar de duplicarlos en screen-share; aula = salón y clase = videollamada.
+**Tomadas**: Node + Fastify + Prisma + MySQL + Redis; un WebSocket propio por aula con Redis pub/sub; Canvas 2D; lápiz con Lua y TTL; cookie para la web y Bearer para el móvil; fotogramas de pantalla por el canal de moderación en lugar de duplicarlos en screen-share; aula = salón y clase = videollamada; **audio/video con LiveKit autoalojado** (servicio `livekit` de docker-compose, módulo `media`).
 
 **Pendientes**:
-- **SFU de video**: se propone LiveKit (autohospedado y con SDKs para web, React Native y Flutter). Falta que el equipo apruebe agregar la dependencia (`livekit-server-sdk` en el backend y `livekit-client` en la web) y decidir dónde se hospeda.
+- Hospedaje de LiveKit en producción (wss con TLS, TURN, claves propias) y migrar la pantalla compartida a la pista `screen_share`.
 - Tecnología de la app móvil (ver [TECNOLOGIAS.md](TECNOLOGIAS.md)).
 - Módulos de usuarios (admin), catálogo de aulas y reportes.
 - Guardado automático periódico del pizarrón.
