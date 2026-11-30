@@ -18,15 +18,25 @@ export type PencilState = {
 
 export const pencilKey = (sessionId: string) => `pencil:${sessionId}`;
 
-/** Comprobación rápida por evento de dibujo (solo Redis, sin consultar MySQL). */
-export async function holdsPencil(sessionId: string, teacherId: string | null, userId: string): Promise<boolean> {
+/**
+ * ¿Puede dibujar? Comprobación rápida por evento de dibujo (solo Redis, sin consultar MySQL).
+ * El profesor de la sesión y los administradores dibujan SIEMPRE, sin pedir ni tomar el lápiz;
+ * el lápiz decide qué alumno (uno a la vez) puede dibujar además de ellos.
+ */
+export async function holdsPencil(sessionId: string, teacherId: string | null, userId: string, role?: string): Promise<boolean> {
+  if (isBoardModerator(teacherId, { id: userId, role: role ?? "" })) return true;
   try {
     const raw = await redis.get(pencilKey(sessionId));
     if (raw) return (JSON.parse(raw) as PencilState).holderId === userId;
   } catch {
-    // Sin Redis se aplica la regla por defecto.
+    // Sin Redis solo dibujan el profesor y los administradores.
   }
-  return teacherId === userId;
+  return false;
+}
+
+/** Profesor de la sesión o administrador: dibuja sin lápiz y gestiona páginas, limpieza y versiones. */
+export function isBoardModerator(teacherId: string | null, user: { id: string; role: string }): boolean {
+  return user.role === "admin" || (teacherId !== null && teacherId === user.id);
 }
 
 export async function getPencil(sessionId: string, teacherId: string | null): Promise<PencilState> {

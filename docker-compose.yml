@@ -1,11 +1,11 @@
 # Entorno Docker de desarrollo del backend de aulaUVEG: MySQL 8, Redis 7 y la API Node (Fastify).
 #
 #   Todo en Docker ............ docker compose up -d --build
-#   Solo MySQL y Redis ........ docker compose up -d mysql redis   (y la API con `npm run dev` en el host)
+#   Solo infraestructura ...... docker compose up -d mysql redis livekit   (y la API con `npm run dev` en el host)
 #   Detener ................... docker compose down
 #   Borrar también los datos .. docker compose down -v
 #
-# Puertos del host: API 4000 · MySQL 3307 · Redis 6380 (evitan choques con instalaciones locales 3306/6379).
+# Puertos del host: API 4000 · MySQL 3307 · Redis 6380 · LiveKit 7880/7881 (tcp) y 7882 (udp) (evitan choques con instalaciones locales 3306/6379).
 # Credenciales SOLO para desarrollo local; en otros entornos se definen fuera del repositorio.
 
 name: aulauveg
@@ -48,6 +48,20 @@ services:
       timeout: 3s
       retries: 10
 
+  # SFU de audio/video (LiveKit). La API emite tokens con LIVEKIT_API_KEY/SECRET (devkey/secret en desarrollo).
+  # Puertos: 7880 señalización (ws) · 7881 ICE/TCP · 7882 ICE/UDP.
+  livekit:
+    image: livekit/livekit-server:v1.9
+    container_name: aulauveg-livekit
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    volumes:
+      - ./docker/livekit/livekit.yaml:/etc/livekit.yaml:ro
+
   api:
     build: .
     image: aulauveg-api:dev
@@ -75,6 +89,11 @@ services:
       HEALTH_CHECK_INTERVAL_MS: 60000
       # true = cargar los datos ficticios en cada arranque (borra y recrea el contenido de demostración).
       RUN_SEED: ${RUN_SEED:-false}
+      # LiveKit: URL que usan los clientes (navegador/móvil) y URL interna para la API (RoomService).
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: devkey
+      LIVEKIT_API_SECRET: secret
     ports:
       - "4000:4000"
     healthcheck:

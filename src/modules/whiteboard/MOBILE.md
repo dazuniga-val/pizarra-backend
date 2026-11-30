@@ -46,3 +46,13 @@ npm run build
 
 La prueba mutante se omite si no se proporciona INNOVACION_CLASSROOM. No necesita
 migraciones nuevas, dependencias nuevas ni ejecutar seed sobre datos compartidos.
+
+## Compatibilidad con páginas y versiones (integración de master)
+
+`pageId` es opcional en las tres operaciones. Si falta se usa la página del preview
+activo del autor, o la página actual. Se devuelve en el ACK y broadcast. Una página
+que ya no es la actual produce 409 `page_mismatch`, comprobado atómicamente en Lua.
+Las escrituras usan las mismas claves por página que WS y marcan el tablero dirty
+para el autoguardado. Se conservan las reglas actuales del equipo: docente de la
+sesión/admin pueden dibujar sin tener el lápiz; los alumnos requieren su turno.
+Los límites de formato/grosor se heredan de `whiteboard.schemas.ts`.

@@ -16,9 +16,15 @@ export type ScreenShareState = {
 export type ModerationState = {
   whiteboardOpen: boolean;
   screenShare: ScreenShareState;
-  /** Usuarios con micrófono bloqueado por el profesor (RN-MOD-002). */
+  /** Usuarios con micrófono bloqueado (RN-MOD-002). Los alumnos entran bloqueados por defecto. */
   lockedMics: string[];
+  /** Alumnos a los que la autoridad (profesor o admin) dio la palabra. */
+  floor: string[];
+  /** Cola de manos levantadas, en orden de llegada. */
+  handQueue: HandRaise[];
 };
+
+export type HandRaise = { userId: string; raisedAt: string };
 
 /** Cuadro de la pantalla compartida (`screenshare.frame`). */
 export type ScreenFrame = { data: string; width: number; height: number; capturedAt: number };

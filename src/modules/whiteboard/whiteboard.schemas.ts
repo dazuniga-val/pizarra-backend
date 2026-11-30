@@ -5,32 +5,60 @@ import { z } from "zod";
  * El servidor es la autoridad: lo que no cumpla se descarta.
  */
 export const BOARD_SIZE = { width: 1600, height: 900 } as const;
-export const LIMITS = { pointsPerStroke: 5000, pointsPerEvent: 500, strokes: 5000 } as const;
+export const LIMITS = { pointsPerStroke: 5000, pointsPerEvent: 500, strokes: 5000, pages: 20 } as const;
+
+/**
+ * Grosor del trazo en unidades del tablero (enteros). El borrador usa el grosor como diámetro real del área borrada.
+ * Lápiz y figuras: 1–32 · Borrador: 1–64.
+ */
+export const STROKE_WIDTH = { min: 1, maxPen: 32, maxEraser: 64 } as const;
 
 const MARGIN = Math.max(BOARD_SIZE.width, BOARD_SIZE.height);
 const STROKE_COLORS = ["#0f172a", "#2563eb", "#dc2626", "#16a34a", "#f59e0b"] as const;
-const STROKE_WIDTHS = [2, 4, 8] as const;
 export const SHAPE_TOOLS = ["line", "rectangle", "ellipse"] as const;
 
 const Id = z.string().min(1).max(64);
+/** Id de página: corto y seguro para usarlo dentro de claves de Redis. */
+export const PageIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
 const Point = z.object({
   x: z.number().finite().min(-MARGIN).max(BOARD_SIZE.width + MARGIN),
   y: z.number().finite().min(-MARGIN).max(BOARD_SIZE.height + MARGIN),
 });
 
-export const StrokeSchema = z.object({
-  id: Id,
-  authorId: Id,
-  tool: z.enum(["pen", "eraser", ...SHAPE_TOOLS]),
-  color: z.enum(STROKE_COLORS),
-  width: z.union(STROKE_WIDTHS.map((w) => z.literal(w)) as [z.ZodLiteral<2>, z.ZodLiteral<4>, z.ZodLiteral<8>]),
-  points: z.array(Point).max(LIMITS.pointsPerStroke),
-});
+export const StrokeSchema = z
+  .object({
+    id: Id,
+    authorId: Id,
+    tool: z.enum(["pen", "eraser", ...SHAPE_TOOLS]),
+    color: z.enum(STROKE_COLORS),
+    width: z.number().int().min(STROKE_WIDTH.min).max(STROKE_WIDTH.maxEraser),
+    points: z.array(Point).max(LIMITS.pointsPerStroke),
+  })
+  .refine((s) => s.tool === "eraser" || s.width <= STROKE_WIDTH.maxPen, {
+    message: `El grosor del lápiz y las figuras es de ${STROKE_WIDTH.min} a ${STROKE_WIDTH.maxPen}.`,
+    path: ["width"],
+  });
 
 export type Stroke = z.infer<typeof StrokeSchema>;
 export type StrokePoint = z.infer<typeof Point>;
 
-export const StrokeStartedSchema = z.object({ stroke: StrokeSchema });
-export const StrokeAppendedSchema = z.object({ strokeId: Id, points: z.array(Point).min(1).max(LIMITS.pointsPerEvent) });
-export const StrokeRefSchema = z.object({ strokeId: Id });
-export const SaveBoardSchema = z.object({ title: z.string().trim().min(1).max(150).optional() });
+/** `pageId` opcional: si se envía debe ser la página actual (si no, se rechaza con `page_mismatch`). */
+const OnPage = { pageId: PageIdSchema.optional() };
+export const StrokeStartedSchema = z.object({ stroke: StrokeSchema, ...OnPage });
+export const StrokeAppendedSchema = z.object({ strokeId: Id, points: z.array(Point).min(1).max(LIMITS.pointsPerEvent), ...OnPage });
+export const StrokeRefSchema = z.object({ strokeId: Id, ...OnPage });
+export const ClearSchema = z.object(OnPage);
+
+export const PageTitleSchema = z.string().trim().min(1).max(60);
+export const PageAddSchema = z.object({ title: PageTitleSchema.optional() });
+export const PageRefSchema = z.object({ pageId: PageIdSchema });
+
+export const SaveBoardSchema = z.object({
+  title: z.string().trim().min(1).max(150).optional(),
+  /** `all` (por defecto): todas las páginas · `page`: solo `pageId` (o la actual). */
+  scope: z.enum(["all", "page"]).default("all"),
+  pageId: PageIdSchema.optional(),
+});
+
+export const VersionsQuerySchema = z.object({ sessionId: z.uuid().optional() });
+export const VersionParamsSchema = z.object({ versionId: z.string().regex(/^\d{1,19}$/) });

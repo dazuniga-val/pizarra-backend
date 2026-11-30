@@ -26,7 +26,7 @@ docker compose exec api npx tsx prisma/seed.ts   # datos ficticios (opcional)
 **Opción B — API en tu equipo, MySQL y Redis en Docker:**
 
 ```bash
-docker compose up -d mysql redis    # MySQL en 3307 y Redis en 6380
+docker compose up -d mysql redis livekit   # MySQL 3307, Redis 6380, LiveKit 7880 (+7881 tcp, 7882 udp)
 copy .env.example .env              # PowerShell: Copy-Item .env.example .env
 npm install                         # también ejecuta `prisma generate`
 npm run db:deploy                   # aplica las migraciones

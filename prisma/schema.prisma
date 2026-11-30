@@ -214,6 +214,7 @@ model ClassSession {
   participants   SessionParticipant[]
   events         SessionEvent[]
   savedBoards    SavedBoard[]
+  boardVersions  BoardVersion[]
 
   @@index([startedAt])
   @@index([endedAt])
@@ -288,6 +289,27 @@ model SavedBoard {
 
   @@index([classId])
   @@map("tableros_guardados")
+}
+
+/// Módulo Pizarra: instantáneas automáticas del pizarrón (todas las páginas) para reconstruir la sesión.
+/// Se escriben cada N segundos si hubo cambios, al salir el último participante y al terminar la sesión.
+/// Retención: últimas 100 por sesión. Contenido: `{ version: 2, board, currentPageId, pages: [{ id, title, strokes }] }`.
+model BoardVersion {
+  id          BigInt   @id @default(autoincrement())
+  sessionId   String   @map("sesion_id") @db.Char(36)
+  /// Consecutivo por sesión (1, 2, 3…).
+  sequence    Int      @map("secuencia")
+  /// periodic | leave | end | shutdown
+  reason      String   @map("motivo") @db.VarChar(20)
+  pageCount   Int      @map("paginas") @db.SmallInt
+  strokeCount Int      @map("trazos")
+  content     Json     @map("contenido")
+  createdAt   DateTime @default(now()) @map("creado_en") @db.DateTime(3)
+
+  session ClassSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, sequence])
+  @@map("versiones_tablero")
 }
 
 // ── Operación (dominio: Dashboard Admin) ─────────────────────────────────────

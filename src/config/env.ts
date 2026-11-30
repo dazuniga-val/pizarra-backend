@@ -17,6 +17,14 @@ const EnvSchema = z.object({
   AUTH_DEV_USER: z.string().optional(),
   DASHBOARD_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(30),
   HEALTH_CHECK_INTERVAL_MS: z.coerce.number().int().min(0).default(60_000),
+  /** LiveKit (SFU de audio/video). URL ws/wss que usan los clientes; los valores por defecto son los de desarrollo. */
+  LIVEKIT_URL: z.string().regex(/^wss?:\/\//).default("ws://localhost:7880"),
+  /** URL http(s) del servidor LiveKit para la API (RoomService). Vacía = derivada de LIVEKIT_URL. */
+  LIVEKIT_API_URL: z.string().optional(),
+  LIVEKIT_API_KEY: z.string().min(1).default("devkey"),
+  LIVEKIT_API_SECRET: z.string().min(1).default("secret"),
+  /** Segundos de gracia antes de finalizar una clase sin profesor ni admin conectados (continuidad). */
+  CLASS_AUTO_END_GRACE_SECONDS: z.coerce.number().int().min(1).default(60),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

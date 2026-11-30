@@ -11,7 +11,9 @@ import * as store from "./pencil-control.store.js";
  *   - Un solo poseedor por sesión. Tomar solo si está LIBRE (atómico, Lua). Soltar/renovar solo el dueño.
  *   - Profesor de la sesión (o admin): asigna, retira, toma (incondicional) y descarta solicitudes.
  *   - Posesión de 60 s que el cliente renueva cada ~20 s. Al caducar o al retirarlo vuelve al profesor.
- *   - Al soltarlo (alumno o profesor) queda LIBRE y cualquier participante puede tomarlo.
+ *   - El profesor de la sesión y los admins DIBUJAN SIEMPRE (whiteboard.pencil.ts); el lápiz habilita a UN alumno.
+ *   - Los alumnos no toman el lápiz: lo solicitan (cola) y el profesor/admin lo asigna (403 pencil_forbidden si está libre).
+ *   - Al soltarlo queda LIBRE (ningún alumno dibuja) hasta que el profesor lo asigne.
  */
 export type PencilActor = { id: string; name: string; role: UserRole };
 export type PencilContext = { sessionId: string; teacherId: string | null };
@@ -131,12 +133,16 @@ export async function requestPencil(ctx: PencilContext, actor: PencilActor): Pro
 }
 
 export async function takePencil(ctx: PencilContext, actor: PencilActor): Promise<PencilState> {
-  await currentState(ctx); // detecta caducidades pendientes antes de intentar
-  // El profesor lo toma siempre (equivale a asignárselo).
-  const state = isSessionTeacher(ctx, actor)
-    ? await store.grantPencil(redis, ctx.sessionId, actor)
-    : await store.takePencil(redis, ctx.sessionId, ctx.teacherId, actor);
-  if (!state) throw busy();
+  const current = await currentState(ctx); // detecta caducidades pendientes antes de intentar
+  const teacher = isSessionTeacher(ctx, actor);
+  if (!teacher) {
+    // Los alumnos no toman el lápiz por su cuenta: lo solicitan y el profesor (o admin) lo asigna.
+    if (current.holderId === actor.id) return current;
+    if (current.holderId !== null) throw busy();
+    throw new PencilError("pencil_forbidden", "Solicita el lápiz; el profesor decide a quién se lo da.");
+  }
+  // El profesor lo toma siempre (equivale a asignárselo). Nota: profesor y admin dibujan aunque no lo tengan.
+  const state = await store.grantPencil(redis, ctx.sessionId, actor);
   await broadcastPencil(ctx, state, actor);
   if (await store.dequeue(redis, ctx.sessionId, actor.id)) await broadcastQueue(ctx, actor);
   return state;
