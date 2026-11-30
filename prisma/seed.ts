@@ -116,7 +116,7 @@ async function main() {
   const teacherDemo = addUser("profesor.demo", "profesor", 190, "Profesor Demo");
   const teachers = [teacherDemo];
   for (let i = 1; i <= 13; i++) teachers.push(addUser(`profesor${i}.demo`, "profesor", between(120, 190)));
-  addUser("alumno.demo", "alumno", 180, "Alumno Demo");
+  const studentDemo = addUser("alumno.demo", "alumno", 180, "Alumno Demo");
   const students: string[] = [];
   for (let i = 1; i <= 520; i++) {
     // Más registros recientes para que la tendencia de usuarios sea visible.
@@ -146,6 +146,8 @@ async function main() {
     // El primer grupo del profesor demo es grande (casi lleno) para probar la alerta de capacidad.
     const size = i === 0 ? 60 : between(18, 58);
     const members = sample(activeStudents, size);
+    // Aula - Llamada/Pizarra: `alumno.demo` pertenece al grupo 6, que tiene clase en vivo y cupo (ver abajo).
+    if (i === 5 && !members.includes(studentDemo)) members.push(studentDemo);
     // Dos grupos sin clases recientes para la alerta de inactividad.
     const inactiveDays = i === 7 ? 21 : i === 2 ? 16 : 0;
     const name = `${subject} — Grupo ${String.fromCharCode(65 + Math.floor(i / SUBJECTS.length))}`;

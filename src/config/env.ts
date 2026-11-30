@@ -9,6 +9,11 @@ const EnvSchema = z.object({
   REDIS_URL: z.string().startsWith("redis://"),
   TZ_OFFSET: z.string().regex(/^[+-]\d{2}:\d{2}$/).default("-06:00"),
   SESSION_COOKIE_NAME: z.string().min(1).default("aula_session"),
+  /** Orígenes del frontend permitidos para CORS con credenciales y WebSocket (separados por comas). */
+  CORS_ORIGIN: z
+    .string()
+    .default("http://localhost:3000")
+    .transform((value) => value.split(",").map((origin) => origin.trim()).filter(Boolean)),
   AUTH_DEV_USER: z.string().optional(),
   DASHBOARD_CACHE_TTL_SECONDS: z.coerce.number().int().min(0).default(30),
   HEALTH_CHECK_INTERVAL_MS: z.coerce.number().int().min(0).default(60_000),

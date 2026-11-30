@@ -1,9 +1,14 @@
 import Fastify, { type FastifyError } from "fastify";
 import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
+import websocket from "@fastify/websocket";
 import { env } from "./config/env.js";
 import { HttpError } from "./lib/http-errors.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { adminDashboardRoutes } from "./modules/admin-dashboard/admin-dashboard.routes.js";
+import { authRoutes } from "./modules/auth/auth.routes.js";
+import { classroomCallRoutes } from "./modules/classroom-call/classroom-call.routes.js";
+import { whiteboardRoutes } from "./modules/whiteboard/whiteboard.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -19,6 +24,10 @@ export async function buildApp() {
   });
 
   await app.register(cookie);
+  // El navegador llama a la API directamente (Login y tiempo real): CORS con cookies solo para el frontend.
+  await app.register(cors, { origin: env.CORS_ORIGIN, credentials: true, methods: ["GET", "POST", "OPTIONS"] });
+  // Tiempo real del aula. 256 KB por mensaje cubre una instantánea grande de trazos.
+  await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
 
   app.setErrorHandler((error: FastifyError | HttpError, request, reply) => {
     if (error instanceof HttpError) {
@@ -32,6 +41,9 @@ export async function buildApp() {
 
   await app.register(healthRoutes, { prefix: "/api/health" });
   await app.register(adminDashboardRoutes, { prefix: "/api/admin/dashboard" });
+  await app.register(authRoutes, { prefix: "/api/auth" });
+  await app.register(classroomCallRoutes, { prefix: "/api/classrooms" });
+  await app.register(whiteboardRoutes, { prefix: "/api/classrooms" });
 
   return app;
 }

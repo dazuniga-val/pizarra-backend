@@ -69,9 +69,13 @@ backend/
     config/env.ts           Variables de entorno validadas con Zod
     lib/                    prisma.ts, redis.ts, http-errors.ts (únicos por proceso)
     auth/session.ts         Lectura de la sesión desde Redis + `requireUser(...roles)`
+    realtime/               COMPARTIDO: WebSocket del aula (salas, manejadores por tipo, Redis pub/sub)
     modules/
       health/               GET /api/health y registro periódico de salud
-      admin-dashboard/      GET /api/admin/dashboard
+      admin-dashboard/      GET /api/admin/dashboard (Migue)
+      auth/                 POST /api/auth/login · logout · GET me (Leo)
+      classroom-call/       /api/classrooms/:id/session · join · leave · ws (Leo)
+      whiteboard/           Eventos del pizarrón · /api/classrooms/:id/whiteboard · save (Leo)
     generated/prisma/       Cliente generado (ignorado por Git)
 ```
 
@@ -102,7 +106,18 @@ backend/
 
 - Cookie httpOnly `SESSION_COOKIE_NAME` (por defecto `aula_session`) con un id opaco.
 - Redis `session:<id>` → `{"userId":"<uuid>"}` con TTL igual a la duración de la sesión.
-- `src/auth/session.ts` solo **lee** sesiones. Crear y cerrar sesiones (`POST /api/auth/login`, `/logout`) corresponde al módulo Login.
+- `src/auth/session.ts` solo **lee** sesiones. Las crea y cierra el módulo Login (`src/modules/auth`: `POST /api/auth/login`, `/logout`, `GET /me`).
+- El navegador llama a la API directamente (CORS con credenciales para `CORS_ORIGIN`).
+
+## Tiempo real del aula (pieza compartida)
+
+- Un WebSocket por aula y pestaña: `GET /api/classrooms/:classroomId/ws` (sesión, autorización del aula y origen permitido).
+- Mensajes `{ type: "dominio.acción", data }`. El servidor responde con `{ type, data, senderId, senderRole, sentAt }`; el emisor lo pone el servidor.
+- Para que otro módulo del aula (lápiz, moderación, pantalla) use la sala, debe:
+  - registrar su manejador con `classroomHub.on("<tipo>", handler)`;
+  - usar `classroomHub.onJoin` y `onLeave` para el estado inicial;
+  - difundir con `classroomHub.broadcast(sessionId, mensaje)`.
+- Coordinación entre instancias: Redis pub/sub (`realtime:classroom:<sesión>`).
 - Solo en desarrollo, `AUTH_DEV_USER` permite usar la API sin cookie actuando como ese usuario. Se ignora con `NODE_ENV=production`.
 
 ## Variables de entorno
