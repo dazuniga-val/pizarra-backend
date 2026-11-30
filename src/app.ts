@@ -16,6 +16,9 @@ import { screenShareRoutes } from "./modules/screen-share/screen-share.routes.js
 import { groupsRoutes } from "./modules/groups/groups.routes.js";
 import { pencilControlRoutes } from "./modules/pencil-control/pencil-control.routes.js";
 import { profileRoutes } from "./modules/profile/profile.routes.js";
+import { usersRoutes } from "./modules/users/users.routes.js";
+import { catalogRoutes } from "./modules/catalog/catalog.routes.js";
+import { classroomsRoutes } from "./modules/classrooms/classrooms.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -68,6 +71,9 @@ export async function buildApp() {
   await app.register(groupsRoutes, { prefix: "/api/groups" });
   await app.register(pencilControlRoutes, { prefix: "/api/classrooms" });
   await app.register(profileRoutes, { prefix: "/api/profile" });
+  await app.register(usersRoutes, { prefix: "/api/users" });
+  await app.register(catalogRoutes, { prefix: "/api/catalog" });
+  await app.register(classroomsRoutes, { prefix: "/api/classrooms" });
 
   return app;
 }

@@ -35,6 +35,8 @@ enum UserStatus {
   active   @map("activo")
   inactive @map("inactivo")
   pending  @map("pendiente")
+  /// Módulo Usuarios: cuenta bloqueada por un administrador (no puede iniciar sesión).
+  locked   @map("bloqueado")
 }
 
 model User {
