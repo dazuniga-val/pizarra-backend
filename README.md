@@ -73,7 +73,7 @@ backend/
     modules/
       health/               GET /api/health y registro periódico de salud
       admin-dashboard/      GET /api/admin/dashboard (Migue)
-      auth/                 POST /api/auth/login · logout · GET me (Leo)
+      auth/                 POST /api/auth/login · register (alumnos) · logout · GET me (Leo)
       classroom-call/       /api/classrooms/:id/session · join · leave · ws (Leo)
       whiteboard/           Eventos del pizarrón · /api/classrooms/:id/whiteboard · save (Leo)
     generated/prisma/       Cliente generado (ignorado por Git)

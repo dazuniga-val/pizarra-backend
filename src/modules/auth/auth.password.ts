@@ -1,4 +1,4 @@
-import { scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 /**
@@ -8,6 +8,13 @@ import { promisify } from "node:util";
  */
 const scrypt = promisify(scryptCallback) as (password: string, salt: string, keylen: number) => Promise<Buffer>;
 const KEY_LENGTH = 64;
+
+/** Genera el hash para guardar en `usuarios.contrasena_hash` (sal aleatoria de 16 bytes). */
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const hash = await scrypt(password, salt, KEY_LENGTH);
+  return `scrypt$${salt}$${hash.toString("hex")}`;
+}
 
 /** Hash ficticio para igualar el tiempo de respuesta cuando el usuario no existe. */
 const DUMMY_HASH = `scrypt$${"0".repeat(32)}$${"0".repeat(KEY_LENGTH * 2)}`;

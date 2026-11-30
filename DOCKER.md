@@ -205,6 +205,7 @@ docker compose exec mysql mysql -uaula -paula_dev_password aulauveg -e "SELECT a
 | GET | `/api/health` | Pública | Diagnóstico |
 | GET | `/api/admin/dashboard?from&to` | Sesión o `AUTH_DEV_USER`; admin y profesor | Dashboard Admin (Migue) |
 | POST | `/api/auth/login` | Pública | Login: crea la sesión y la cookie `aula_session` |
+| POST | `/api/auth/register` | Pública (20 cuentas por IP y hora) | Login: registro de **alumnos** (`/registro`); crea la sesión |
 | POST | `/api/auth/logout` | Cookie | Login |
 | GET | `/api/auth/me` | Cookie (no usa `AUTH_DEV_USER`) | Login: verifica la sesión al cargar |
 | GET | `/api/classrooms/{id}/session` | Sesión; miembro del grupo, profesor o admin | Aula - Llamada |
