@@ -6,17 +6,15 @@ import { resolveLiveSession } from "../classroom-call/classroom-call.access.js";
 import { listPresence, markLeft, updatePresence } from "../classroom-call/classroom-call.service.js";
 import { logStageEvent } from "./moderation.events.js";
 import {
-  NO_SHARE,
-  clearFrame,
   getFrame,
   getModerationState,
   lockMics,
   markKicked,
   saveFrame,
-  shareBy,
   unlockMics,
   updateStage,
 } from "./moderation.store.js";
+import { lastFrameAt, startScreenShare, stopScreenShare } from "./moderation.share.js";
 import { FrameSchema, MIN_FRAME_INTERVAL_MS, TargetSchema, WhiteboardSchema } from "./moderation.types.js";
 
 /**
@@ -33,8 +31,6 @@ import { FrameSchema, MIN_FRAME_INTERVAL_MS, TargetSchema, WhiteboardSchema } fr
  *   · moderation.kicked { userId } · screenshare.frame · participant.updated · participants.snapshot
  */
 type Params = { classroomId: string };
-
-const lastFrameAt = new Map<string, number>();
 
 function message(client: RealtimeClient, type: string, data: unknown): ServerMessage {
   return { type, data, senderId: client.user.id, senderRole: client.user.role, sentAt: Date.now() };
@@ -74,12 +70,6 @@ async function muteAndLock(client: RealtimeClient, userIds: string[]) {
   await broadcastState(client);
 }
 
-async function stopShare(client: RealtimeClient) {
-  await updateStage(client.sessionId, { screenShare: NO_SHARE });
-  await clearFrame(client.sessionId);
-  lastFrameAt.delete(client.sessionId);
-}
-
 export async function moderationRoutes(app: FastifyInstance) {
   // Al entrar (o reconectar) se envía el estado completo y, si hay pantalla compartida, el último cuadro.
   classroomHub.onJoin(async (client) => {
@@ -96,9 +86,7 @@ export async function moderationRoutes(app: FastifyInstance) {
     if (classroomHub.localConnectionsOf(client.sessionId, client.user.id) > 0) return;
     const state = await getModerationState(client.sessionId);
     if (!state.screenShare.active || state.screenShare.presenterId !== client.user.id) return;
-    await stopShare(client);
-    await logStageEvent(app.log, client.sessionId, "screen_share_stopped", client.user.id);
-    await broadcastState(client);
+    await stopScreenShare(app.log, client.sessionId, client.user);
   });
 
   // ── Micrófonos ──
@@ -162,23 +150,12 @@ export async function moderationRoutes(app: FastifyInstance) {
   // ── Pantalla compartida (cuadros por WebSocket) ──
   classroomHub.on("screenshare.start", async (client) => {
     if (!requireTeacher(client)) return;
-    const current = await getModerationState(client.sessionId);
-    if (!current.screenShare.active) {
-      await clearFrame(client.sessionId);
-      await updateStage(client.sessionId, { screenShare: shareBy(client.user) });
-      await logStageEvent(app.log, client.sessionId, "screen_share_started", client.user.id);
-    }
-    await broadcastState(client);
+    await startScreenShare(app.log, client.sessionId, client.user);
   });
 
   classroomHub.on("screenshare.stop", async (client) => {
     if (!requireTeacher(client)) return;
-    const current = await getModerationState(client.sessionId);
-    if (current.screenShare.active) {
-      await stopShare(client);
-      await logStageEvent(app.log, client.sessionId, "screen_share_stopped", client.user.id);
-    }
-    await broadcastState(client);
+    await stopScreenShare(app.log, client.sessionId, client.user);
   });
 
   classroomHub.on("screenshare.frame", async (client, data) => {
