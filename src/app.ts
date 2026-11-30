@@ -10,6 +10,7 @@ import { studentDashboardRoutes } from "./modules/student-dashboard/student-dash
 import { authRoutes } from "./modules/auth/auth.routes.js";
 import { classroomCallRoutes } from "./modules/classroom-call/classroom-call.routes.js";
 import { whiteboardRoutes } from "./modules/whiteboard/whiteboard.routes.js";
+import { moderationRoutes } from "./modules/moderation/moderation.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -46,6 +47,7 @@ export async function buildApp() {
   await app.register(authRoutes, { prefix: "/api/auth" });
   await app.register(classroomCallRoutes, { prefix: "/api/classrooms" });
   await app.register(whiteboardRoutes, { prefix: "/api/classrooms" });
+  await app.register(moderationRoutes, { prefix: "/api/classrooms" });
 
   return app;
 }

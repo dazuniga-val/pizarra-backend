@@ -114,6 +114,18 @@ class ClassroomHub {
     return count;
   }
 
+  /**
+   * Cierra las conexiones de un usuario en la sala, en esta instancia (Moderación: expulsión).
+   * Antes de cerrar envía `finalMessage` por la misma conexión para que el cliente sepa el motivo.
+   */
+  closeUser(sessionId: string, userId: string, code: number, reason: string, finalMessage?: ServerMessage) {
+    for (const client of this.rooms.get(sessionId) ?? []) {
+      if (client.user.id !== userId) continue;
+      if (finalMessage) this.send(client, finalMessage);
+      client.socket.close(code, reason);
+    }
+  }
+
   send(client: RealtimeClient, message: ServerMessage) {
     if (client.socket.readyState === client.socket.OPEN) client.socket.send(JSON.stringify(message));
   }

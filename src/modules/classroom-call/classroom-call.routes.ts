@@ -4,6 +4,7 @@ import { env } from "../../config/env.js";
 import { HttpError } from "../../lib/http-errors.js";
 import { classroomHub } from "../../realtime/classroom-hub.js";
 import type { RealtimeClient } from "../../realtime/realtime.types.js";
+import { assertNotKicked, isMicLocked } from "../moderation/moderation.store.js";
 import { resolveLiveSession, type LiveSession } from "./classroom-call.access.js";
 import {
   connectPresence,
@@ -72,7 +73,13 @@ export async function classroomCallRoutes(app: FastifyInstance) {
   classroomHub.on("participant.update", async (client: RealtimeClient, data) => {
     const parsed = ParticipantStateSchema.safeParse(data);
     if (!parsed.success) return classroomHub.sendError(client, "validation", "Estado de participante inválido.");
-    const participant = await updatePresence(client.sessionId, client.user.id, parsed.data);
+    const state = { ...parsed.data };
+    // Aula - Moderación (RN-MOD-002): con el micrófono bloqueado por el profesor no se puede activar.
+    if (state.micOn && (await isMicLocked(client.sessionId, client.user.id))) {
+      state.micOn = false;
+      classroomHub.sendError(client, "mic_locked", "El profesor bloqueó tu micrófono.");
+    }
+    const participant = await updatePresence(client.sessionId, client.user.id, state);
     if (!participant) return;
     await classroomHub.broadcast(
       client.sessionId,
@@ -90,6 +97,7 @@ export async function classroomCallRoutes(app: FastifyInstance) {
   app.post<{ Params: Params }>("/:classroomId/join", { preHandler: requireUser() }, async (request) => {
     const user = request.user!;
     const session = await resolveLiveSession(request.params.classroomId, user);
+    await assertNotKicked(session.id, user.id); // Aula - Moderación (RN-MOD-003)
     await joinSession(session, user);
     const participants = await listPresence(session.id);
     return { data: { session: toSessionDto(session, countStudents(participants)), participants } };
@@ -110,6 +118,7 @@ export async function classroomCallRoutes(app: FastifyInstance) {
         async (request: FastifyRequest<{ Params: Params }>) => {
           assertAllowedOrigin(request);
           const session = await resolveLiveSession(request.params.classroomId, request.user!);
+          await assertNotKicked(session.id, request.user!.id); // Aula - Moderación (RN-MOD-003)
           // Reactiva la asistencia (p. ej. reconexión tras cerrar la pestaña) y valida el cupo.
           await joinSession(session, request.user!);
           liveSessions.set(request, session);
