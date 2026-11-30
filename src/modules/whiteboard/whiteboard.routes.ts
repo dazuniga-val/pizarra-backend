@@ -1,3 +1,5 @@
+import { mobileWhiteboardRoutes } from "./whiteboard.mobile.js";
+import { discardActiveStroke } from "./whiteboard.store.js";
 import type { FastifyInstance } from "fastify";
 import { requireUser } from "../../auth/session.js";
 import { HttpError, validationError } from "../../lib/http-errors.js";
@@ -105,6 +107,17 @@ function invalid(client: RealtimeClient) {
 }
 
 export async function whiteboardRoutes(app: FastifyInstance) {
+  await mobileWhiteboardRoutes(app);
+  // Conserva el orden de inicio/puntos/final aun mientras Redis responde.
+  const pending = new WeakMap<RealtimeClient, Promise<void>>();
+  function onBoard(type: string, handler: (client: RealtimeClient, data: unknown) => Promise<void>) {
+    classroomHub.on(type, (client, data) => {
+      const next = (pending.get(client) ?? Promise.resolve()).then(() => handler(client, data));
+      pending.set(client, next.catch(() => {}));
+      return next;
+    });
+  }
+
   startAutosave(app.log);
   app.addHook("onClose", async () => stopAutosave(app.log));
 
@@ -129,7 +142,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     if (last) await snapshotIfDirty(client.sessionId, "leave");
   });
 
-  classroomHub.on("whiteboard.stroke.started", async (client, data) => {
+  onBoard("whiteboard.stroke.started", async (client, data) => {
     const parsed = StrokeStartedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (!(await requirePencil(client))) return;
@@ -137,15 +150,19 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     if (!pageId) return;
     // El autor lo determina la sesión, no el cliente.
     const stroke = { ...parsed.data.stroke, authorId: client.user.id };
+    if (await getStroke(client.sessionId, pageId, stroke.id)) return;
     if (!beginStroke(client.sessionId, pageId, stroke)) return;
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.started", { stroke, pageId }), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.stroke.appended", async (client, data) => {
+  onBoard("whiteboard.stroke.appended", async (client, data) => {
     const parsed = StrokeAppendedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     const active = getActiveStroke(client.sessionId, parsed.data.strokeId);
     if (!active || active.stroke.authorId !== client.user.id) return;
+    if (await getStroke(client.sessionId, active.pageId, parsed.data.strokeId)) {
+      discardActiveStroke(client.sessionId, parsed.data.strokeId, client.user.id); return;
+    }
     if (parsed.data.pageId && parsed.data.pageId !== active.pageId) return;
     if (!(await requirePencil(client))) return;
     appendPoints(active.stroke, parsed.data.points);
@@ -157,11 +174,14 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     );
   });
 
-  classroomHub.on("whiteboard.stroke.ended", async (client, data) => {
+  onBoard("whiteboard.stroke.ended", async (client, data) => {
     const parsed = StrokeRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     const active = getActiveStroke(client.sessionId, parsed.data.strokeId);
     if (!active || active.stroke.authorId !== client.user.id) return;
+    if (await getStroke(client.sessionId, active.pageId, parsed.data.strokeId)) {
+      discardActiveStroke(client.sessionId, parsed.data.strokeId, client.user.id); return;
+    }
     await commitStroke(client.sessionId, parsed.data.strokeId);
     await changed(client.sessionId);
     await classroomHub.broadcast(
@@ -171,7 +191,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     );
   });
 
-  classroomHub.on("whiteboard.stroke.move", async (client, data) => {
+  onBoard("whiteboard.stroke.move", async (client, data) => {
     const parsed = StrokeMoveSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (!(await requirePencil(client))) return;
@@ -189,7 +209,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.moved", { stroke: moved.data, pageId }));
   });
 
-  classroomHub.on("whiteboard.stroke.removed", async (client, data) => {
+  onBoard("whiteboard.stroke.removed", async (client, data) => {
     const parsed = StrokeRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     const pageId = await requireCurrentPage(client, parsed.data.pageId);
@@ -206,7 +226,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     );
   });
 
-  classroomHub.on("whiteboard.stroke.restored", async (client, data) => {
+  onBoard("whiteboard.stroke.restored", async (client, data) => {
     const parsed = StrokeStartedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (parsed.data.stroke.authorId !== client.user.id) return;
@@ -222,7 +242,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     );
   });
 
-  classroomHub.on("whiteboard.cleared", async (client, data) => {
+  onBoard("whiteboard.cleared", async (client, data) => {
     const parsed = ClearSchema.safeParse(data ?? {});
     if (!parsed.success) return invalid(client);
     if (!requireModerator(client, "limpiar el pizarrón")) return;
@@ -235,7 +255,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
 
   // ── Páginas (solo profesor de la sesión o admin; se difunde a TODA la sala, emisor incluido) ──
 
-  classroomHub.on("whiteboard.page.add", async (client, data) => {
+  onBoard("whiteboard.page.add", async (client, data) => {
     const parsed = PageAddSchema.safeParse(data ?? {});
     if (!parsed.success) return invalid(client);
     if (!requireModerator(client, "agregar páginas")) return;
@@ -245,7 +265,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.page.added", { page: result.page, ...result.state, strokes: [] }));
   });
 
-  classroomHub.on("whiteboard.page.switch", async (client, data) => {
+  onBoard("whiteboard.page.switch", async (client, data) => {
     const parsed = PageRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (!requireModerator(client, "cambiar de página")) return;
@@ -256,7 +276,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.page.switched", { ...state, strokes }));
   });
 
-  classroomHub.on("whiteboard.page.remove", async (client, data) => {
+  onBoard("whiteboard.page.remove", async (client, data) => {
     const parsed = PageRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (!requireModerator(client, "borrar páginas")) return;
