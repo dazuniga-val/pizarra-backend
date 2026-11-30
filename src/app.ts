@@ -4,6 +4,7 @@ import { env } from "./config/env.js";
 import { HttpError } from "./lib/http-errors.js";
 import { healthRoutes } from "./modules/health/health.routes.js";
 import { adminDashboardRoutes } from "./modules/admin-dashboard/admin-dashboard.routes.js";
+import { studentDashboardRoutes } from "./modules/student-dashboard/student-dashboard.routes.js";
 
 /**
  * Construye la aplicación sin escuchar el puerto (útil para pruebas).
@@ -32,6 +33,7 @@ export async function buildApp() {
 
   await app.register(healthRoutes, { prefix: "/api/health" });
   await app.register(adminDashboardRoutes, { prefix: "/api/admin/dashboard" });
+  await app.register(studentDashboardRoutes, { prefix: "/api/student/dashboard" });
 
   return app;
 }

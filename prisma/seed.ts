@@ -73,6 +73,8 @@ const SUBJECTS = [
 const CATEGORY_NAMES = ["Licenciatura", "Ingeniería", "Posgrado"] as const;
 /** Horas locales de inicio de clase. */
 const CLASS_HOURS = [8, 9, 11, 13, 17, 18, 19, 20];
+/** Grupos donde se inscribe alumno.demo: 5 tiene sesión en vivo; 1, 4 y 6 tienen clases lun/mié y mar/jue. */
+const STUDENT_DEMO_GROUPS = [1, 4, 5, 6];
 
 async function reset() {
   // Orden inverso a las dependencias.
@@ -116,7 +118,9 @@ async function main() {
   const teacherDemo = addUser("profesor.demo", "profesor", 190, "Profesor Demo");
   const teachers = [teacherDemo];
   for (let i = 1; i <= 13; i++) teachers.push(addUser(`profesor${i}.demo`, "profesor", between(120, 190)));
-  addUser("alumno.demo", "alumno", 180, "Alumno Demo");
+  const studentDemo = addUser("alumno.demo", "alumno", 180, "Alumno Demo");
+  // Siempre activo: el estado aleatorio de los alumnos podría dejarlo inactivo y sin acceso a la API.
+  users.find((u) => u.id === studentDemo)!.status = "active";
   const students: string[] = [];
   for (let i = 1; i <= 520; i++) {
     // Más registros recientes para que la tendencia de usuarios sea visible.
@@ -146,6 +150,8 @@ async function main() {
     // El primer grupo del profesor demo es grande (casi lleno) para probar la alerta de capacidad.
     const size = i === 0 ? 60 : between(18, 58);
     const members = sample(activeStudents, size);
+    // alumno.demo se inscribe en algunos grupos para el Dashboard Alumno (uno con sesión en vivo).
+    if (STUDENT_DEMO_GROUPS.includes(i)) members.push(studentDemo);
     // Dos grupos sin clases recientes para la alerta de inactividad.
     const inactiveDays = i === 7 ? 21 : i === 2 ? 16 : 0;
     const name = `${subject} — Grupo ${String.fromCharCode(65 + Math.floor(i / SUBJECTS.length))}`;
