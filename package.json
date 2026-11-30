@@ -17,7 +17,9 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
-    "db:reset": "prisma migrate reset"
+    "db:reset": "prisma migrate reset",
+    "test": "tsx --env-file=.env --test --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "test:unit": "tsx --env-file=.env --test \"tests/unit/**/*.test.ts\""
   },
   "dependencies": {
     "@fastify/cookie": "11.1.5",
