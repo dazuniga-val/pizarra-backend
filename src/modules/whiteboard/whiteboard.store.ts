@@ -40,6 +40,12 @@ export function getActiveStroke(sessionId: string, strokeId: string): Stroke | u
   return activeStrokes.get(sessionId)?.get(strokeId);
 }
 
+export function discardActiveStroke(sessionId: string, strokeId: string, userId: string): void {
+  const active = activeStrokes.get(sessionId);
+  if (active?.get(strokeId)?.authorId === userId) active.delete(strokeId);
+  if (active?.size === 0) activeStrokes.delete(sessionId);
+}
+
 export function appendPoints(stroke: Stroke, points: StrokePoint[]) {
   if ((SHAPE_TOOLS as readonly string[]).includes(stroke.tool)) {
     stroke.points = [stroke.points[0] ?? points[0]!, points[points.length - 1]!];

@@ -1,3 +1,5 @@
+import { mobileWhiteboardRoutes } from "./whiteboard.mobile.js";
+import { discardActiveStroke } from "./whiteboard.store.js";
 import type { FastifyInstance } from "fastify";
 import { requireUser } from "../../auth/session.js";
 import { HttpError, validationError } from "../../lib/http-errors.js";
@@ -54,6 +56,18 @@ function invalid(client: RealtimeClient) {
 }
 
 export async function whiteboardRoutes(app: FastifyInstance) {
+  await mobileWhiteboardRoutes(app);
+  // El hub puede entregar mensajes consecutivos mientras el anterior espera Redis.
+  // Serializar por conexión evita perder puntos/end que adelanten a started.
+  const pending = new WeakMap<RealtimeClient, Promise<void>>();
+  function onBoard(type: string, handler: (client: RealtimeClient, data: unknown) => Promise<void>) {
+    classroomHub.on(type, (client, data) => {
+      const next = (pending.get(client) ?? Promise.resolve()).then(() => handler(client, data));
+      pending.set(client, next.catch(() => {}));
+      return next;
+    });
+  }
+
   classroomHub.onJoin(async (client) => {
     const [strokes, pencil] = await Promise.all([listStrokes(client.sessionId), getPencil(client.sessionId, client.teacherId)]);
     classroomHub.send(client, { type: "whiteboard.state", data: { strokes, pencil }, sentAt: Date.now() });
@@ -63,23 +77,26 @@ export async function whiteboardRoutes(app: FastifyInstance) {
   classroomHub.onLeave(async (client) => {
     if (classroomHub.localConnectionsOf(client.sessionId, client.user.id) > 0) return;
     for (const strokeId of dropActiveStrokesOf(client.sessionId, client.user.id)) {
+      if (await getStroke(client.sessionId, strokeId)) continue;
       await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.removed", { strokeId }));
     }
   });
 
-  classroomHub.on("whiteboard.stroke.started", async (client, data) => {
+  onBoard("whiteboard.stroke.started", async (client, data) => {
     const parsed = StrokeStartedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (!(await requirePencil(client))) return;
     // El autor lo determina la sesión, no el cliente.
     const stroke = { ...parsed.data.stroke, authorId: client.user.id };
+    if (await getStroke(client.sessionId, stroke.id)) return;
     if (!beginStroke(client.sessionId, stroke)) return;
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.started", { stroke }), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.stroke.appended", async (client, data) => {
+  onBoard("whiteboard.stroke.appended", async (client, data) => {
     const parsed = StrokeAppendedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
+    if (await getStroke(client.sessionId, parsed.data.strokeId)) return;
     const stroke = getActiveStroke(client.sessionId, parsed.data.strokeId);
     if (!stroke || stroke.authorId !== client.user.id) return;
     if (!(await requirePencil(client))) return;
@@ -87,16 +104,19 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.appended", parsed.data), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.stroke.ended", async (client, data) => {
+  onBoard("whiteboard.stroke.ended", async (client, data) => {
     const parsed = StrokeRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
+    if (await getStroke(client.sessionId, parsed.data.strokeId)) {
+      discardActiveStroke(client.sessionId, parsed.data.strokeId, client.user.id); return;
+    }
     const active = getActiveStroke(client.sessionId, parsed.data.strokeId);
     if (!active || active.authorId !== client.user.id) return;
     await commitStroke(client.sessionId, parsed.data.strokeId);
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.ended", parsed.data), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.stroke.removed", async (client, data) => {
+  onBoard("whiteboard.stroke.removed", async (client, data) => {
     const parsed = StrokeRefSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     const stroke = await getStroke(client.sessionId, parsed.data.strokeId);
@@ -106,7 +126,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.removed", parsed.data), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.stroke.restored", async (client, data) => {
+  onBoard("whiteboard.stroke.restored", async (client, data) => {
     const parsed = StrokeStartedSchema.safeParse(data);
     if (!parsed.success) return invalid(client);
     if (parsed.data.stroke.authorId !== client.user.id) return;
@@ -115,7 +135,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     await classroomHub.broadcast(client.sessionId, message(client, "whiteboard.stroke.restored", parsed.data), client.connectionId);
   });
 
-  classroomHub.on("whiteboard.cleared", async (client) => {
+  onBoard("whiteboard.cleared", async (client) => {
     if (client.user.role !== "profesor") {
       return classroomHub.sendError(client, "forbidden", "Solo el profesor puede limpiar el pizarrón.");
     }
