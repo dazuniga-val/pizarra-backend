@@ -1,0 +1,13 @@
+node_modules/
+dist/
+src/generated/
+*.tsbuildinfo
+
+# Variables de entorno: nunca se suben. La plantilla sin secretos sí se versiona.
+.env*
+!.env.example
+
+# Editores y sistema
+.vscode/
+.idea/
+.DS_Store

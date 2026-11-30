@@ -1,0 +1,2 @@
+# Los scripts de shell que se ejecutan en Linux (contenedores) deben conservar finales de línea LF.
+*.sh text eol=lf
