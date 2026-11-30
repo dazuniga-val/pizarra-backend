@@ -14,7 +14,7 @@ export const LIMITS = { pointsPerStroke: 5000, pointsPerEvent: 500, strokes: 500
 export const STROKE_WIDTH = { min: 1, maxPen: 32, maxEraser: 64 } as const;
 
 const MARGIN = Math.max(BOARD_SIZE.width, BOARD_SIZE.height);
-const STROKE_COLORS = ["#0f172a", "#2563eb", "#dc2626", "#16a34a", "#f59e0b"] as const;
+const STROKE_COLORS = ["#ffffff", "#0f172a", "#2563eb", "#dc2626", "#16a34a", "#f59e0b"] as const;
 export const SHAPE_TOOLS = ["line", "rectangle", "ellipse"] as const;
 
 const Id = z.string().min(1).max(64);
@@ -29,10 +29,15 @@ export const StrokeSchema = z
   .object({
     id: Id,
     authorId: Id,
-    tool: z.enum(["pen", "eraser", ...SHAPE_TOOLS]),
+    tool: z.enum(["pen", "eraser", "text", ...SHAPE_TOOLS]),
     color: z.enum(STROKE_COLORS),
     width: z.number().int().min(STROKE_WIDTH.min).max(STROKE_WIDTH.maxEraser),
     points: z.array(Point).max(LIMITS.pointsPerStroke),
+    text: z.string().max(1000).optional(),
+    fill: z.boolean().optional(),
+  })
+  .refine((s) => s.tool !== "text" || (Boolean(s.text?.trim()) && s.points.length === 1), {
+    message: "El texto debe tener contenido y una posición.", path: ["text"],
   })
   .refine((s) => s.tool === "eraser" || s.width <= STROKE_WIDTH.maxPen, {
     message: `El grosor del lápiz y las figuras es de ${STROKE_WIDTH.min} a ${STROKE_WIDTH.maxPen}.`,
@@ -47,6 +52,7 @@ const OnPage = { pageId: PageIdSchema.optional() };
 export const StrokeStartedSchema = z.object({ stroke: StrokeSchema, ...OnPage });
 export const StrokeAppendedSchema = z.object({ strokeId: Id, points: z.array(Point).min(1).max(LIMITS.pointsPerEvent), ...OnPage });
 export const StrokeRefSchema = z.object({ strokeId: Id, ...OnPage });
+export const StrokeMoveSchema = z.object({ strokeId: Id, position: Point, ...OnPage });
 export const ClearSchema = z.object(OnPage);
 
 export const PageTitleSchema = z.string().trim().min(1).max(60);

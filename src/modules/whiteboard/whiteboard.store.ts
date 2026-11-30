@@ -203,6 +203,19 @@ export async function getStroke(sessionId: string, pageId: string, strokeId: str
   return raw ? (JSON.parse(raw) as Stroke) : null;
 }
 
+/** Actualiza un elemento sin alterar su posición en el orden de dibujo. */
+export async function updateStroke(sessionId: string, pageId: string, stroke: Stroke): Promise<boolean> {
+  const k = pageKeys(sessionId, pageId);
+  const updated = await redis.eval(`
+    if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 0 then return 0 end
+    redis.call('HSET', KEYS[1], ARGV[1], ARGV[2])
+    redis.call('EXPIRE', KEYS[1], ARGV[3])
+    redis.call('EXPIRE', KEYS[2], ARGV[3])
+    return 1
+  `, 2, k.strokes, k.order, stroke.id, JSON.stringify(stroke), BOARD_TTL_SECONDS);
+  return updated === 1;
+}
+
 export async function removeStroke(sessionId: string, pageId: string, strokeId: string): Promise<void> {
   const k = pageKeys(sessionId, pageId);
   await redis.multi().hdel(k.strokes, strokeId).zrem(k.order, strokeId).exec();

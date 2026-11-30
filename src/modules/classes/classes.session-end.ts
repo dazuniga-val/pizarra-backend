@@ -4,8 +4,7 @@ import { prisma } from "../../lib/prisma.js";
 import { redis } from "../../lib/redis.js";
 import { classroomHub } from "../../realtime/classroom-hub.js";
 import type { RealtimeUser } from "../../realtime/realtime.types.js";
-import { isCallAuthority } from "../classroom-call/classroom-call.access.js";
-import { listPresence } from "../classroom-call/classroom-call.service.js";
+import { listPresence, hasOtherClassAuthority } from "../classroom-call/classroom-call.service.js";
 import { deleteMediaRoom } from "../media/media.service.js";
 import { clearModeration } from "../moderation/moderation.store.js";
 
@@ -46,13 +45,15 @@ export async function endLiveSession(
   if (!session || session.endedAt) return false;
 
   const now = new Date();
-  const ended = await prisma.classSession.updateMany({ where: { id: sessionId, endedAt: null }, data: { endedAt: now } });
-  if (ended.count === 0) return false;
-  await prisma.sessionParticipant.updateMany({ where: { sessionId, leftAt: null }, data: { leftAt: now } });
-  const stillOpen = await prisma.classSession.count({ where: { classId: session.classId, endedAt: null } });
-  if (stillOpen === 0) {
-    await prisma.scheduledClass.updateMany({ where: { id: session.classId, status: "open" }, data: { status: "closed" } });
-  }
+  const didEnd = await prisma.$transaction(async (tx) => {
+    const ended = await tx.classSession.updateMany({ where: { id: sessionId, endedAt: null }, data: { endedAt: now } });
+    if (ended.count === 0) return false;
+    await tx.sessionParticipant.updateMany({ where: { sessionId, leftAt: null }, data: { leftAt: now } });
+    const stillOpen = await tx.classSession.count({ where: { classId: session.classId, endedAt: null } });
+    if (stillOpen === 0) await tx.scheduledClass.updateMany({ where: { id: session.classId, status: "open" }, data: { status: "closed" } });
+    return true;
+  });
+  if (!didEnd) return false;
 
   await redis.zrem(AUTO_END_KEY, sessionId).catch(() => 0);
   await classroomHub.broadcast(
@@ -75,8 +76,16 @@ async function teacherOf(sessionId: string): Promise<string | null> {
 
 /** ¿Queda alguna autoridad conectada (presencia global en Redis)? */
 export async function authorityConnected(sessionId: string, teacherId: string | null): Promise<boolean> {
-  const present = await listPresence(sessionId);
-  return present.some((p) => isCallAuthority(p, teacherId));
+  void teacherId;
+  const present = await listPresence(sessionId, true);
+  return present.some((p) => p.role === "profesor" || p.role === "admin");
+}
+
+/** Una salida deliberada cierra la clase si no queda otro docente o administrador conectado. */
+export async function endIfLastAuthorityLeaves(log: FastifyBaseLogger | null, sessionId: string, actor: RealtimeUser): Promise<boolean> {
+  if (actor.role !== "admin" && actor.role !== "profesor") return false;
+  if (await hasOtherClassAuthority(sessionId, actor.id)) return false;
+  return endLiveSession(log, sessionId, actor, "no_authority");
 }
 
 /** Agenda el cierre automático (si no estaba agendado) y avisa a la sala. */
@@ -106,10 +115,15 @@ export async function sweepAutoEnd(log: FastifyBaseLogger | null, now = Date.now
   const closed: string[] = [];
   for (const sessionId of due) {
     if ((await redis.zrem(AUTO_END_KEY, sessionId)) === 0) continue; // Otra instancia la reclamó.
-    if (await authorityConnected(sessionId, await teacherOf(sessionId))) continue;
-    if (await endLiveSession(log, sessionId, null, "no_authority")) {
-      closed.push(sessionId);
-      log?.info({ sessionId }, "Clase finalizada automáticamente: no quedó profesor ni admin conectado.");
+    try {
+      if (await authorityConnected(sessionId, await teacherOf(sessionId))) continue;
+      if (await endLiveSession(log, sessionId, null, "no_authority")) {
+        closed.push(sessionId);
+        log?.info({ sessionId }, "Clase finalizada automáticamente: no quedó profesor ni admin conectado.");
+      }
+    } catch (error) {
+      await redis.zadd(AUTO_END_KEY, "NX", now + SWEEP_INTERVAL_MS, sessionId);
+      log?.warn({ err: error, sessionId }, "No se pudo finalizar la clase; se volverá a intentar.");
     }
   }
   return closed;

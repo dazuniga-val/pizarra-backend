@@ -13,13 +13,27 @@ const PRESENCE_TTL_SECONDS = 12 * 60 * 60;
 const presenceKey = (sessionId: string) => `classroom:${sessionId}:presence`;
 const connectionsKey = (sessionId: string) => `classroom:${sessionId}:connections`;
 
+/** Incluye otras pestañas del usuario que sale y cualquier otro docente o administrador. */
+export async function hasOtherClassAuthority(sessionId: string, leavingUserId: string): Promise<boolean> {
+  const [entries, connections] = await Promise.all([
+    redis.hvals(presenceKey(sessionId)),
+    redis.hget(connectionsKey(sessionId), leavingUserId),
+  ]);
+  if (Number(connections ?? 0) > 1) return true;
+  return entries.some((raw) => {
+    const participant = JSON.parse(raw) as ParticipantDto;
+    return participant.id !== leavingUserId && (participant.role === "admin" || participant.role === "profesor");
+  });
+}
+
 // ── Presencia (estado temporal en Redis) ─────────────────────────────────────
 
-export async function listPresence(sessionId: string): Promise<ParticipantDto[]> {
+export async function listPresence(sessionId: string, strict = false): Promise<ParticipantDto[]> {
   try {
     const entries = await redis.hvals(presenceKey(sessionId));
     return entries.map((raw) => JSON.parse(raw) as ParticipantDto);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return [];
   }
 }

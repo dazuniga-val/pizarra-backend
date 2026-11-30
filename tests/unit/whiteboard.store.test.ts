@@ -22,6 +22,47 @@ const stroke = (id: string, width = 4, tool: Stroke["tool"] = "pen"): Stroke => 
 });
 
 describe("whiteboard (Redis real)", () => {
+  test("valida texto y símbolos matemáticos con una posición", () => {
+    const text = { ...stroke("texto"), tool: "text", text: "x² + y² = z²" };
+    assert.ok(StrokeSchema.safeParse(text).success);
+    assert.ok(!StrokeSchema.safeParse({ ...text, text: " " }).success);
+    assert.ok(!StrokeSchema.safeParse({ ...text, points: [] }).success);
+  });
+
+  test("acepta y conserva el relleno de una figura", () => {
+    const shape = StrokeSchema.parse({ ...stroke("figura"), tool: "rectangle", points: [{ x: 1, y: 2 }, { x: 30, y: 40 }], fill: true });
+    assert.equal(shape.fill, true);
+    assert.ok(!StrokeSchema.safeParse({ ...shape, fill: "true" }).success);
+  });
+
+  test("conserva texto y símbolos al recuperar la página", async () => {
+    const tempSession = `test-text-${randomUUID()}`;
+    try {
+      const text = StrokeSchema.parse({ ...stroke("texto"), tool: "text", text: "∫ x² dx" });
+      assert.equal(await store.putStroke(tempSession, store.DEFAULT_PAGE_ID, text), true);
+      assert.equal((await store.liveState(tempSession)).strokes[0]?.text, "∫ x² dx");
+    } finally {
+      const keys = await redis.keys(`whiteboard:${tempSession}:*`);
+      if (keys.length) await redis.del(...keys);
+    }
+  });
+
+  test("actualizar una figura conserva su orden y coordenadas", async () => {
+    const tempSession = `test-move-${randomUUID()}`;
+    try {
+      const first = StrokeSchema.parse({ ...stroke("first"), tool: "rectangle", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }], fill: true });
+      await store.putStroke(tempSession, store.DEFAULT_PAGE_ID, first);
+      await store.putStroke(tempSession, store.DEFAULT_PAGE_ID, stroke("second"));
+      await store.updateStroke(tempSession, store.DEFAULT_PAGE_ID, { ...first, points: [{ x: 21, y: 12 }, { x: 23, y: 14 }] });
+      const restored = (await store.liveState(tempSession)).strokes;
+      assert.deepEqual(restored.map((item) => item.id), ["first", "second"]);
+      assert.deepEqual(restored[0]?.points[0], { x: 21, y: 12 });
+      assert.equal(restored[0]?.fill, true);
+    } finally {
+      const keys = await redis.keys(`whiteboard:${tempSession}:*`);
+      if (keys.length) await redis.del(...keys);
+    }
+  });
   after(async () => {
     const keys = await redis.keys(`whiteboard:${session}:*`);
     if (keys.length) await redis.del(...keys);
