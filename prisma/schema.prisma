@@ -240,6 +240,8 @@ model SavedBoard {
   sessionId   String?  @map("sesion_id") @db.Char(36)
   title       String   @map("titulo") @db.VarChar(150)
   storageKey  String?  @map("clave_almacenamiento") @db.VarChar(255)
+  /// Contenido del tablero definido por el módulo Pizarra: `{ version: 1, board: {width,height}, strokes: Stroke[] }`.
+  content     Json?    @map("contenido")
   createdById String   @map("creado_por") @db.Char(36)
   createdAt   DateTime @default(now()) @map("creado_en") @db.DateTime(3)
 

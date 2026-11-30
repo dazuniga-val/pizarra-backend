@@ -67,6 +67,8 @@ services:
       REDIS_URL: "redis://redis:6379"
       TZ_OFFSET: "-06:00"
       SESSION_COOKIE_NAME: aula_session
+      # Origen del frontend (CORS con credenciales y WebSocket).
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       # SOLO DESARROLLO: sin cookie de sesión, la API actúa como este usuario. Vacío = exigir sesión.
       AUTH_DEV_USER: ${AUTH_DEV_USER-admin.demo}
       DASHBOARD_CACHE_TTL_SECONDS: 30

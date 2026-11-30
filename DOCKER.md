@@ -53,6 +53,7 @@ La base de datos se crea **solo con las migraciones de Prisma**; no hay que impo
 |---|---|---|
 | 1 | `prisma/migrations/20261125000000_init_core_schema/migration.sql` | Crea el esquema base: 11 tablas (usuarios, categorías de grupo, grupos, miembros de grupo, aulas, clases, sesiones de clase, participantes de sesión, eventos de sesión, tableros guardados y verificaciones de salud), con índices y llaves foráneas. |
 | 2 | `prisma/migrations/20261125211500_rename_schema_to_spanish/migration.sql` | Renombra tablas, columnas, índices, llaves foráneas y valores de enums al **español** (por ejemplo `study_groups` → `grupos`), sin perder datos. |
+| 3 | `prisma/migrations/20261130185523_add_board_content/migration.sql` | Módulo Pizarra: agrega la columna `contenido` (JSON) a `tableros_guardados` para conservar el tablero. |
 | — | `prisma/migrations/migration_lock.toml` | Indica a Prisma que el proveedor es `mysql`. No se edita. |
 | — | `prisma/schema.prisma` | Esquema fuente (modelos en inglés mapeados a tablas en español). Las migraciones nuevas se generan a partir de él. |
 | — | `prisma/seed.ts` | **No es una migración**: carga datos ficticios de demostración (borra y recrea su contenido). |
@@ -88,13 +89,13 @@ Los tres servicios deben aparecer `running (healthy)`. Para ver el registro de l
 ```powershell
 docker compose logs -f api
 ```
-Deberías ver `Aplicando migraciones pendientes...`, `All migrations have been successfully applied` (o `No pending migrations to apply`) y `Server listening at http://0.0.0.0:4000`. Sal con `Ctrl + C` (el contenedor sigue corriendo).
+Deberías ver `Aplicando migraciones pendientes...`, las tres migraciones, `All migrations have been successfully applied` (o `No pending migrations to apply`) y `Server listening at http://0.0.0.0:4000`. Sal con `Ctrl + C` (el contenedor sigue corriendo).
 
 ### Paso 4. Cargar los datos de demostración (recomendado la primera vez)
 ```powershell
 docker compose exec api npx tsx prisma/seed.ts
 ```
-Crea usuarios, grupos, clases y sesiones ficticias. Usuarios del seed (contraseña `Demo1234!`): `admin.demo`, `profesor.demo` y `alumno.demo`.
+Crea usuarios, grupos, clases y sesiones ficticias (algunas en vivo). Usuarios del seed (contraseña `Demo1234!`): `admin.demo`, `profesor.demo`, `alumno.demo` y `profesor6.demo`. `alumno.demo` pertenece a un aula en vivo con cupo cuyo profesor es `profesor6.demo` (útil para probar Llamada y Pizarra).
 > Alternativa: `$env:RUN_SEED="true"; docker compose up -d` carga el seed **en cada arranque** de la API (borra y recrea los datos de demostración). Para desactivarlo, cierra la terminal o ejecuta `Remove-Item Env:RUN_SEED` y vuelve a hacer `docker compose up -d`.
 
 ### Paso 5. Probar la API
@@ -111,7 +112,7 @@ Debe responder `{ "data": { ... } }`. Sin cookie de sesión, la API actúa como 
 ```powershell
 docker compose exec mysql mysql -uaula -paula_dev_password aulauveg -e "SHOW TABLES; SELECT migration_name, finished_at FROM _prisma_migrations;"
 ```
-Debes ver las 11 tablas en español (`usuarios`, `grupos`, `aulas`, `clases`, `sesiones_clase`…) y las dos migraciones con fecha en `finished_at`.
+Debes ver las 11 tablas en español (`usuarios`, `grupos`, `aulas`, `clases`, `sesiones_clase`…) y las tres migraciones con fecha en `finished_at`.
 
 ---
 
@@ -148,56 +149,86 @@ npm run dev
 
 ## 6. Conectar el frontend con el backend
 
-El frontend llama a la API **desde el servidor de Next.js** (no desde el navegador), usando la variable `API_BASE_URL`. Por eso no hace falta configurar CORS.
+El frontend usa la API por **dos caminos**:
 
-### Paso 1. Variable de entorno del frontend
+| Camino | Variable | Quién la usa | Ejemplo |
+|---|---|---|---|
+| Del **servidor de Next.js** a la API | `API_BASE_URL` (sin `NEXT_PUBLIC_`) | Dashboard Admin (Server Components; reenvía la cookie) | `http://localhost:4000` |
+| Del **navegador** a la API (HTTP y WebSocket) | `NEXT_PUBLIC_API_URL` | Login, Aula - Llamada, Aula - Pizarra | `http://localhost:4000` |
+
+Para que el navegador pueda llamar a la API con la cookie de sesión, la API debe permitir el origen del frontend con **CORS** (`CORS_ORIGIN`, por defecto `http://localhost:3000`). El mismo valor protege el WebSocket: solo se aceptan conexiones desde ese origen.
+
+### Paso 1. Variables de entorno del frontend
 En la raíz del frontend debe existir `.env.local` con:
 ```dotenv
 API_BASE_URL=http://localhost:4000
+NEXT_PUBLIC_API_URL=http://localhost:4000
 ```
 - Ya está creado en `D:\Users\mohernandez\develops\UVEG\curso-laravel\frontend\.env.local`. Si no existe, créalo:
 ```powershell
-Set-Content -Path D:\Users\mohernandez\develops\UVEG\curso-laravel\frontend\.env.local -Value "API_BASE_URL=http://localhost:4000"
+Set-Content -Path D:\Users\mohernandez\develops\UVEG\curso-laravel\frontend\.env.local -Value "API_BASE_URL=http://localhost:4000","NEXT_PUBLIC_API_URL=http://localhost:4000"
 ```
-- **No** uses el prefijo `NEXT_PUBLIC_`: la URL solo la usa el servidor de Next.
+- `NEXT_PUBLIC_API_URL` es una dirección pública, no un secreto. Nunca pongas contraseñas ni llaves en variables `NEXT_PUBLIC_`.
 - `.env.local` está ignorado por Git; cada integrante debe crear el suyo.
-- Si el backend corre en otro equipo de la red, usa su IP: `API_BASE_URL=http://<IP-del-equipo>:4000` (y abre el puerto 4000 en su firewall).
+- **Sin `NEXT_PUBLIC_API_URL`**, Login, Llamada y Pizarra funcionan con sus datos simulados. **Sin `API_BASE_URL`**, el Dashboard Admin usa sus mocks.
 
-### Paso 2. Arrancar el frontend (con el backend ya levantado)
+### Paso 2. Origen permitido en el backend
+- **Con Docker (opción A):** `docker-compose.yml` ya define `CORS_ORIGIN=http://localhost:3000`. Si el frontend corre en otra dirección:
+```powershell
+$env:CORS_ORIGIN="http://localhost:3000,http://192.168.1.50:3000"; docker compose up -d
+```
+- **Con `npm run dev` (opción B):** agrega `CORS_ORIGIN=http://localhost:3000` a `backend\.env` (ya viene en `.env.example`).
+
+### Paso 3. Arrancar el frontend (con el backend ya levantado)
 ```powershell
 cd D:\Users\mohernandez\develops\UVEG\curso-laravel\frontend
 ```
 ```powershell
 npm run dev
 ```
-Next.js solo lee `.env.local` al arrancar: **si cambias la variable, reinicia `npm run dev`**.
+Next.js lee las variables al arrancar, y las `NEXT_PUBLIC_` quedan incrustadas al compilar: **si cambias alguna, reinicia `npm run dev`**.
 
-### Paso 3. Verificar la conexión
-1. Abre `http://localhost:3000/dashboard-admin`.
-2. Con la API activa, los datos salen de MySQL (los del seed). Si apagas la API (`docker compose stop api`) y recargas, el módulo muestra el error de conexión *"No fue posible conectar con el servidor."*. Esto confirma que está usando el backend.
-3. Si quitas `API_BASE_URL` de `.env.local` y reinicias el frontend, el Dashboard Admin vuelve a sus datos de demostración (mocks).
+### Paso 4. Verificar la conexión
+1. **Login:** abre `http://localhost:3000/login` e inicia sesión con `profesor6.demo` / `Demo1234!`. En las herramientas del navegador (F12 → Red) verás `POST http://localhost:4000/api/auth/login` con estado 200. La cookie `aula_session` aparece como *HttpOnly*.
+2. **Aula en vivo:** obtén el id del aula de `alumno.demo` y `profesor6.demo`:
+```powershell
+docker compose exec mysql mysql -uaula -paula_dev_password aulauveg -e "SELECT a.id, g.nombre FROM sesiones_clase s JOIN aulas a ON a.id=s.aula_id JOIN grupos g ON g.id=a.grupo_id JOIN miembros_grupo m ON m.grupo_id=g.id JOIN usuarios u ON u.id=m.usuario_id WHERE s.finalizada_en IS NULL AND u.usuario='alumno.demo';"
+```
+   Abre `http://localhost:3000/aulas/<id>` y pulsa "Unirse a la clase". En la pestaña Red verás el WebSocket `ws://localhost:4000/api/classrooms/<id>/ws` (estado 101).
+3. **Dos usuarios a la vez:** la sesión es una cookie por navegador. Usa **otro navegador** (o una ventana de incógnito) para `alumno.demo` y entra a la misma aula. El profesor ve a la alumna en Participantes; los trazos del profesor aparecen en la pizarra de la alumna.
+4. **Dashboard Admin:** `http://localhost:3000/dashboard-admin` muestra datos de MySQL. Si apagas la API (`docker compose stop api`) muestra el error de conexión.
 
-### Endpoints disponibles hoy
+### Endpoints disponibles
 
-| Método | Ruta | Autenticación | Uso en el frontend |
+| Método | Ruta | Autenticación | Módulo / uso en el frontend |
 |---|---|---|---|
-| GET | `/api/health` | Pública | — (diagnóstico) |
-| GET | `/api/admin/dashboard?from=YYYY-MM-DD&to=YYYY-MM-DD` | Sesión (cookie `aula_session`) o `AUTH_DEV_USER` en desarrollo; roles admin y profesor | `features/admin-dashboard/services/admin-dashboard-service.ts` |
+| GET | `/api/health` | Pública | Diagnóstico |
+| GET | `/api/admin/dashboard?from&to` | Sesión o `AUTH_DEV_USER`; admin y profesor | Dashboard Admin (Migue) |
+| POST | `/api/auth/login` | Pública | Login: crea la sesión y la cookie `aula_session` |
+| POST | `/api/auth/logout` | Cookie | Login |
+| GET | `/api/auth/me` | Cookie (no usa `AUTH_DEV_USER`) | Login: verifica la sesión al cargar |
+| GET | `/api/classrooms/{id}/session` | Sesión; miembro del grupo, profesor o admin | Aula - Llamada |
+| POST | `/api/classrooms/{id}/join` | Igual; valida cupo de 60 alumnos | Aula - Llamada |
+| POST | `/api/classrooms/{id}/leave` | Igual | Aula - Llamada |
+| GET (WebSocket) | `/api/classrooms/{id}/ws` | Igual + origen permitido (`CORS_ORIGIN`) | Tiempo real compartido: participantes y pizarra |
+| GET | `/api/classrooms/{id}/whiteboard` | Igual | Aula - Pizarra (recuperación por HTTP) |
+| POST | `/api/classrooms/{id}/whiteboard/save` | Profesor de la sesión o admin | Aula - Pizarra (guardar el tablero) |
 
-El frontend reenvía la cookie del usuario en cada petición. Mientras Login no cree sesiones reales en Redis, la API usa `AUTH_DEV_USER` (por defecto `admin.demo`). Para exigir sesión: `$env:AUTH_DEV_USER=""; docker compose up -d`.
+> `AUTH_DEV_USER` (solo desarrollo) hace que las rutas protegidas acepten peticiones **sin cookie** como si fueran de `admin.demo`. Login y `/me` no lo usan. Para exigir sesión en todo: `$env:AUTH_DEV_USER=""; docker compose up -d`.
 
 ### Cómo funciona la conexión
 
 ```mermaid
 flowchart LR
-  B[Navegador<br/>localhost:3000] --> N[Servidor Next.js<br/>features/*/services]
-  N -- "fetch API_BASE_URL + cookie" --> A[API Fastify<br/>localhost:4000]
+  B[Navegador<br/>localhost:3000] -- "fetch + cookie (CORS)<br/>Login, Llamada, Pizarra" --> A[API Fastify<br/>localhost:4000]
+  B -- "WebSocket + cookie<br/>/api/classrooms/:id/ws" --> A
+  B --> N[Servidor Next.js]
+  N -- "fetch API_BASE_URL + cookie<br/>Dashboard Admin" --> A
   A --> M[(MySQL 8<br/>localhost:3307)]
-  A --> R[(Redis 7<br/>localhost:6380)]
+  A --> R[(Redis 7<br/>localhost:6380<br/>sesiones, presencia,<br/>pizarra, pub/sub)]
 ```
 
 ---
-
 ## 7. Comandos de uso diario
 
 | Acción | Comando (en la carpeta `backend`) |
@@ -227,6 +258,9 @@ flowchart LR
 | La API reinicia en bucle | Falló una migración o la conexión | `docker compose logs api` |
 | `P1001: Can't reach database server` (opción B) | MySQL no ha terminado de iniciar | Espera a que `docker compose ps` muestre `healthy` |
 | `/api/admin/dashboard` responde 401 | Sin cookie y `AUTH_DEV_USER` vacío o sin seed | Carga el seed (paso 4) y deja `AUTH_DEV_USER=admin.demo` |
+| Login muestra "El servicio no está disponible" o la consola dice *CORS* | El origen del frontend no está en `CORS_ORIGIN` o la API está apagada | Revisa `CORS_ORIGIN` y `docker compose ps` |
+| El aula queda en "Reconectando…" | El WebSocket fue rechazado (origen, sesión o aula sin clase en vivo) | `docker compose logs api` y revisa `NEXT_PUBLIC_API_URL` |
+| Login funciona pero siempre muestra los datos simulados | Falta `NEXT_PUBLIC_API_URL` o no reiniciaste Next | Revisa `.env.local` y reinicia `npm run dev` |
 | El frontend sigue mostrando mocks | Falta `API_BASE_URL` o no reiniciaste Next | Revisa `.env.local` y reinicia `npm run dev` |
 | `entrypoint.sh: not found` al construir | El script tiene finales de línea CRLF | El `Dockerfile` los convierte con `sed`; `.gitattributes` fuerza LF en `*.sh` |
 | Quiero empezar con la base vacía | — | `docker compose down -v` y `docker compose up -d --build` |

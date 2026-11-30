@@ -150,8 +150,9 @@ async function main() {
     // El primer grupo del profesor demo es grande (casi lleno) para probar la alerta de capacidad.
     const size = i === 0 ? 60 : between(18, 58);
     const members = sample(activeStudents, size);
-    // alumno.demo se inscribe en algunos grupos para el Dashboard Alumno (uno con sesión en vivo).
-    if (STUDENT_DEMO_GROUPS.includes(i)) members.push(studentDemo);
+    // alumno.demo se inscribe en algunos grupos: Dashboard Alumno (1, 4, 5 y 6) y Aula - Llamada/Pizarra
+    // (grupo 5: clase en vivo y con cupo, ver abajo).
+    if (STUDENT_DEMO_GROUPS.includes(i) && !members.includes(studentDemo)) members.push(studentDemo);
     // Dos grupos sin clases recientes para la alerta de inactividad.
     const inactiveDays = i === 7 ? 21 : i === 2 ? 16 : 0;
     const name = `${subject} — Grupo ${String.fromCharCode(65 + Math.floor(i / SUBJECTS.length))}`;
