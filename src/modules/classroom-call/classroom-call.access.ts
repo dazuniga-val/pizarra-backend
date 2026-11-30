@@ -1,6 +1,7 @@
 import type { AuthUser } from "../../auth/session.js";
 import { HttpError } from "../../lib/http-errors.js";
 import { prisma } from "../../lib/prisma.js";
+import { hasClassAccess } from "../classes/classes.join.js";
 
 /**
  * Autorización del aula (RN-CALL-004): entra el admin, el profesor del grupo, quien inició la sesión
@@ -37,7 +38,7 @@ export async function resolveLiveSession(classroomId: string, user: AuthUser): P
           id: true,
           startedAt: true,
           startedBy: { select: { id: true, name: true } },
-          scheduledClass: { select: { title: true } },
+          scheduledClass: { select: { id: true, title: true } },
         },
       },
     },
@@ -53,7 +54,8 @@ export async function resolveLiveSession(classroomId: string, user: AuthUser): P
     live?.startedBy?.id === user.id ||
     (classroom.group
       ? (await prisma.groupMember.count({ where: { groupId: classroom.group.id, userId: user.id } })) > 0
-      : false);
+      : false) ||
+    (live ? await hasClassAccess(live.scheduledClass.id, user.id) : false); // Acceso por código de clase (classes.join).
   if (!isMember) throw new HttpError(403, "forbidden", "No tienes permiso para entrar a esta aula.");
 
   if (!live) throw new HttpError(409, "ended", "No hay una clase en vivo en esta aula.");

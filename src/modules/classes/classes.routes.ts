@@ -13,11 +13,14 @@ import {
   updateClass,
 } from "./classes.service.js";
 import { CreateClassSchema, ListQuerySchema, UpdateClassSchema } from "./classes.types.js";
+import { JoinClassSchema, joinClassByCode } from "./classes.join.js";
 
 /**
  * Módulo Clases (responsable: Uriel). Prefijo: /api/classes
  *   GET   /              ?from&to&groupId → { data: { classes } }  (profesor: las suyas · admin: todas · alumno: sus grupos)
  *   POST  /              { title, groupId, classroomId?, scheduledStart, scheduledEnd, accessMode } → 201 { data: { class } }
+ *   POST  /join          { code } → { data: { classId, classroomId, title, status } }  (clases con accessMode "code";
+ *                        404 invalid_code · 409 invalid_status; da acceso 24 h al aula vía resolveLiveSession)
  *   GET   /:classId      → { data: { class } }
  *   PATCH /:classId      → { data: { class } }  (solo programadas)
  *   POST  /:classId/cancel → { data: { class } }
@@ -48,6 +51,12 @@ export async function classesRoutes(app: FastifyInstance) {
   app.post("/", { preHandler: manage }, async (request, reply) => {
     const created = await createClass(parse(CreateClassSchema, request.body), request.user!);
     return reply.status(201).send({ data: { class: created } });
+  });
+
+  // Canje de código (accessMode "code"): cualquier usuario autenticado. Ruta estática: no choca con /:classId.
+  app.post("/join", { preHandler: requireUser() }, async (request) => {
+    const { code } = parse(JoinClassSchema, request.body);
+    return { data: await joinClassByCode(request.user!, code) };
   });
 
   app.get<{ Params: Params }>("/:classId", { preHandler: requireUser() }, async (request) => ({
