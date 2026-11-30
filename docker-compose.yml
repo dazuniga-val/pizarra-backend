@@ -1,0 +1,87 @@
+# Entorno Docker de desarrollo del backend de aulaUVEG: MySQL 8, Redis 7 y la API Node (Fastify).
+#
+#   Todo en Docker ............ docker compose up -d --build
+#   Solo MySQL y Redis ........ docker compose up -d mysql redis   (y la API con `npm run dev` en el host)
+#   Detener ................... docker compose down
+#   Borrar también los datos .. docker compose down -v
+#
+# Puertos del host: API 4000 · MySQL 3307 · Redis 6380 (evitan choques con instalaciones locales 3306/6379).
+# Credenciales SOLO para desarrollo local; en otros entornos se definen fuera del repositorio.
+
+name: aulauveg
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: aulauveg-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: aulauveg
+      MYSQL_USER: aula
+      MYSQL_PASSWORD: aula_dev_password
+      MYSQL_ROOT_PASSWORD: aula_dev_root
+      TZ: UTC
+    command: ["--default-time-zone=+00:00", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-paula_dev_root"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: aulauveg-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    image: aulauveg-api:dev
+    container_name: aulauveg-api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      LOG_LEVEL: info
+      # Dentro de la red de Docker se usan los nombres de servicio y los puertos internos.
+      DATABASE_URL: "mysql://aula:aula_dev_password@mysql:3306/aulauveg"
+      REDIS_URL: "redis://redis:6379"
+      TZ_OFFSET: "-06:00"
+      SESSION_COOKIE_NAME: aula_session
+      # SOLO DESARROLLO: sin cookie de sesión, la API actúa como este usuario. Vacío = exigir sesión.
+      AUTH_DEV_USER: ${AUTH_DEV_USER-admin.demo}
+      DASHBOARD_CACHE_TTL_SECONDS: 30
+      HEALTH_CHECK_INTERVAL_MS: 60000
+      # true = cargar los datos ficticios en cada arranque (borra y recrea el contenido de demostración).
+      RUN_SEED: ${RUN_SEED:-false}
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 30s
+      retries: 5
+
+volumes:
+  mysql-data:
+  redis-data:

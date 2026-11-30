@@ -1,6 +1,8 @@
-# aulaUVEG — Backend (server/)
+# aulaUVEG — Backend
 
-API REST en Node.js para aulaUVEG. Cada desarrollador agrega aquí el backend de su módulo (trabajo fullstack).
+API REST en Node.js para aulaUVEG, en su propio repositorio (`pizarra_backend_innovacion`), separado del frontend (`pizarra_frontend`). Cada desarrollador agrega aquí el backend de su módulo (trabajo fullstack).
+
+> Guía detallada de Docker, migraciones y conexión con el frontend: [DOCKER.md](DOCKER.md).
 
 | Pieza | Tecnología | Versión |
 |---|---|---|
@@ -13,20 +15,26 @@ API REST en Node.js para aulaUVEG. Cada desarrollador agrega aquí el backend de
 
 ## Puesta en marcha
 
-```bash
-# 1. Servicios (desde la raíz del repositorio): MySQL en 3307 y Redis en 6380
-docker compose up -d
+**Opción A — todo en Docker (API + MySQL + Redis):**
 
-# 2. Backend
-cd server
-copy .env.example .env      # PowerShell: Copy-Item .env.example .env
-npm install                 # también ejecuta `prisma generate`
-npm run db:deploy           # aplica las migraciones
-npm run db:seed             # datos ficticios de demostración (opcional)
-npm run dev                 # http://localhost:4000
+```bash
+docker compose up -d --build        # aplica las migraciones al arrancar la API
+docker compose exec api npx tsx prisma/seed.ts   # datos ficticios (opcional)
+# API en http://localhost:4000
 ```
 
-Para que el frontend use la API, crea `.env.local` en la raíz con `API_BASE_URL=http://localhost:4000` y reinicia `npm run dev`. Sin esa variable, el Dashboard Admin usa sus mocks.
+**Opción B — API en tu equipo, MySQL y Redis en Docker:**
+
+```bash
+docker compose up -d mysql redis    # MySQL en 3307 y Redis en 6380
+copy .env.example .env              # PowerShell: Copy-Item .env.example .env
+npm install                         # también ejecuta `prisma generate`
+npm run db:deploy                   # aplica las migraciones
+npm run db:seed                     # datos ficticios de demostración (opcional)
+npm run dev                         # http://localhost:4000
+```
+
+Para que el frontend use la API, crea `.env.local` en la raíz del **repositorio del frontend** con `API_BASE_URL=http://localhost:4000` y reinicia su `npm run dev`. Sin esa variable, el Dashboard Admin usa sus mocks.
 
 Usuarios del seed (contraseña `Demo1234!`): `admin.demo`, `profesor.demo`, `alumno.demo`.
 
@@ -45,7 +53,10 @@ Usuarios del seed (contraseña `Demo1234!`): `admin.demo`, `profesor.demo`, `alu
 ## Estructura
 
 ```text
-server/
+backend/
+  Dockerfile                Imagen de desarrollo de la API
+  docker-compose.yml        MySQL 8, Redis 7 y API
+  docker/api/entrypoint.sh  Migraciones (+ seed opcional) al arrancar el contenedor
   prisma/
     schema.prisma           Esquema base compartido (ver comentarios por dominio)
     migrations/             Migraciones SQL versionadas (no editar las ya aplicadas)
