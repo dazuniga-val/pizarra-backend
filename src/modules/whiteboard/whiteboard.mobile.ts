@@ -33,9 +33,9 @@ local rawPencil = redis.call('GET', KEYS[5])
 if rawPencil then
  local p = cjson.decode(rawPencil)
  holder = p.holderId
- if p.expiresAt and p.expiresAt ~= cjson.null and tonumber(p.expiresAt) <= tonumber(ARGV[9]) then holder = ARGV[3] end
+ if p.expiresAt and p.expiresAt ~= cjson.null and tonumber(p.expiresAt) <= tonumber(ARGV[9]) then holder = '' end
 end
-if holder ~= ARGV[2] and ARGV[11] ~= '1' then return cjson.encode({code='pencil_required'}) end
+if holder ~= ARGV[2] then return cjson.encode({code='pencil_required'}) end
 local stage = redis.call('GET', KEYS[6])
 if stage and cjson.decode(stage).whiteboardOpen == false and ARGV[11] ~= '1' then return cjson.encode({code='whiteboard_closed'}) end
 local rawPages = redis.call('GET', KEYS[7])

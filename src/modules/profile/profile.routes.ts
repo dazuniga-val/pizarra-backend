@@ -1,14 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import type { ZodType } from "zod";
-import { requireUser } from "../../auth/session.js";
+import { env } from "../../config/env.js";
+import { requireUser, sessionIdFrom } from "../../auth/session.js";
 import { validationError } from "../../lib/http-errors.js";
-import { deleteAvatar, getProfile, patchProfile, readAvatar, uploadAvatar } from "./profile.service.js";
+import { destroySession } from "../auth/auth.service.js";
+import { deleteAccount, deleteAvatar, getProfile, patchProfile, readAvatar, uploadAvatar } from "./profile.service.js";
 import { AvatarUploadSchema, UpdateProfileSchema } from "./profile.types.js";
 
 /**
  * Módulo Perfil (responsable: David). Prefijo: /api/profile. Todos los roles. Cookie o `Authorization: Bearer`.
  *   GET    /me         → 200 { data: Profile }
  *   PATCH  /me         → 200 { data: Profile }   body { name?, area?, preferences? }  (username/email/role: solo lectura)
+ *   DELETE /me         → 204 (elimina la cuenta y sus datos personales; cierra la sesión)
  *   PUT    /me/avatar  → 200 { data: Profile }   body { image: "<base64 png|jpg|webp, máx. 2 MB>" }
  *   DELETE /me/avatar  → 204
  *   GET    /me/avatar  → 200 imagen binaria (Content-Type real) · 404 si no hay avatar
@@ -35,6 +38,16 @@ export async function profileRoutes(app: FastifyInstance) {
   app.patch("/me", async (request) => {
     const input = parse(UpdateProfileSchema, request.body);
     return { data: await patchProfile(request.user!.id, input) };
+  });
+
+  // Eliminación de cuenta dentro de la app. Requisito Apple 5.1.1(v) y Google Play.
+  app.delete("/me", async (request, reply) => {
+    const sessionId = sessionIdFrom(request);
+    await deleteAccount(request.user!.id);
+    if (sessionId) await destroySession(sessionId);
+    reply.clearCookie(env.SESSION_COOKIE_NAME, { path: "/" });
+    request.log.info({ userId: request.user!.id }, "Cuenta eliminada por el usuario");
+    return reply.status(204).send();
   });
 
   // base64 de 2 MB ≈ 2.7 MB de JSON.

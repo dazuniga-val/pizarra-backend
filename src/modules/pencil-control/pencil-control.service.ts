@@ -141,7 +141,7 @@ export async function takePencil(ctx: PencilContext, actor: PencilActor): Promis
     if (current.holderId !== null) throw busy();
     throw new PencilError("pencil_forbidden", "Solicita el lápiz; el profesor decide a quién se lo da.");
   }
-  // El profesor lo toma siempre (equivale a asignárselo). Nota: profesor y admin dibujan aunque no lo tengan.
+  // El profesor puede recuperarlo explícitamente. Desde ese momento, el titular anterior deja de dibujar.
   const state = await store.grantPencil(redis, ctx.sessionId, actor);
   await broadcastPencil(ctx, state, actor);
   if (await store.dequeue(redis, ctx.sessionId, actor.id)) await broadcastQueue(ctx, actor);
