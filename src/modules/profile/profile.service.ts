@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { HttpError, validationError } from "../../lib/http-errors.js";
+import { prisma } from "../../lib/prisma.js";
 import { findProfile, setAvatarPath, updateProfile, type ProfileRow } from "./profile.queries.js";
 import {
   AVATAR_MAX_BYTES,
@@ -118,6 +119,49 @@ export async function deleteAvatar(userId: string): Promise<void> {
   if (!row.avatarPath) return;
   await setAvatarPath(userId, null);
   await removeFile(row.avatarPath);
+}
+
+/**
+ * Elimina definitivamente la cuenta y sus datos personales (Apple 5.1.1(v) y Google Play).
+ *
+ * Se borran preferencias, pertenencia a grupos, participación en sesiones y el propio usuario.
+ * Los eventos de sesión conservan la traza académica sin identificar a la persona (actor/target
+ * quedan en NULL por las reglas `onDelete: SetNull` del esquema).
+ *
+ * Las cuentas que administran grupos, clases o pizarras no se eliminan desde la app: primero hay
+ * que transferir esos recursos. Se responde 409 con una instrucción clara para el usuario.
+ */
+export async function deleteAccount(userId: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      avatarPath: true,
+      _count: { select: { taughtGroups: true, createdClasses: true, savedBoards: true } },
+    },
+  });
+  if (!user) throw notFound();
+
+  const { taughtGroups, createdClasses, savedBoards } = user._count;
+  if (taughtGroups > 0 || createdClasses > 0 || savedBoards > 0) {
+    throw new HttpError(
+      409,
+      "account_requires_support",
+      "Esta cuenta administra grupos, clases o pizarras. Solicita la eliminación a soporte institucional para transferir esos recursos primero.",
+    );
+  }
+
+  await prisma.$transaction([
+    prisma.userPreference.deleteMany({ where: { userId } }),
+    prisma.groupMember.deleteMany({ where: { userId } }),
+    prisma.sessionParticipant.deleteMany({ where: { userId } }),
+    prisma.sessionEvent.updateMany({ where: { actorId: userId }, data: { actorId: null } }),
+    prisma.sessionEvent.updateMany({ where: { targetUserId: userId }, data: { targetUserId: null } }),
+    prisma.user.delete({ where: { id: userId } }),
+  ]);
+
+  // El avatar vive fuera de MySQL; si falla el borrado del archivo la cuenta ya no existe.
+  await removeFile(user.avatarPath);
 }
 
 export async function readAvatar(userId: string): Promise<{ bytes: Buffer; mime: string }> {

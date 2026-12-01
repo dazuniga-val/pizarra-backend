@@ -163,16 +163,19 @@ describe("whiteboard (Redis real)", () => {
     assert.equal(claims.filter(Boolean).length, 1);
   });
 
-  test("autoridad: profesor y admin dibujan sin lápiz; el alumno solo con lápiz", async () => {
+  test("autoridad exclusiva: ni profesor ni admin dibujan con el lápiz de otra persona", async () => {
     await redis.del(pencilKey(session));
     assert.equal(await holdsPencil(session, "teacher", "teacher", "profesor"), true);
-    assert.equal(await holdsPencil(session, "teacher", "admin1", "admin"), true);
+    assert.equal(await holdsPencil(session, "teacher", "admin1", "admin"), false);
     assert.equal(await holdsPencil(session, "teacher", "student", "alumno"), false);
     await redis.set(pencilKey(session), JSON.stringify({ holderId: "student", holderName: "A" }), "EX", 60);
     assert.equal(await holdsPencil(session, "teacher", "student", "alumno"), true);
     assert.equal(await holdsPencil(session, "teacher", "other", "alumno"), false);
-    // El profesor sigue dibujando aunque un alumno tenga el lápiz.
-    assert.equal(await holdsPencil(session, "teacher", "teacher", "profesor"), true);
+    // Ceder el lápiz también bloquea al profesor.
+    assert.equal(await holdsPencil(session, "teacher", "teacher", "profesor"), false);
+    assert.equal(await holdsPencil(session, "teacher", "admin1", "admin"), false);
+    await redis.set(pencilKey(session), JSON.stringify({holderId:"student",expiresAt:Date.now()-1}),"EX",60);
+    assert.equal(await holdsPencil(session,"teacher","student","alumno"),false);
     assert.equal(isBoardModerator("teacher", { id: "other-prof", role: "profesor" }), false);
   });
 });

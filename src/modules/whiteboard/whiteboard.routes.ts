@@ -67,7 +67,7 @@ import {
  *   servidor → cliente: los mismos eventos de trazo con emisor autenticado y `pageId`
  *                       whiteboard.page.added | page.switched | page.removed { pages, currentPageId, strokes, … }
  *                       whiteboard.state { strokes, pages, currentPageId, pencil, teacherId } al entrar
- * Reglas validadas en servidor: dibuja el profesor de la sesión, un admin o quien tenga el lápiz (RN-WB-001);
+ * Reglas validadas en servidor: dibuja únicamente quien tenga el lápiz, también profesor/admin (RN-WB-001);
  * cada operación va a la página actual (`page_mismatch` si no); cada quien deshace lo suyo (RN-WB-002);
  * solo profesor/admin limpia (RN-WB-003) y gestiona páginas; límites de tamaño y formato (Zod).
  */
@@ -198,6 +198,11 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     if (await getStroke(client.sessionId, active.pageId, parsed.data.strokeId)) {
       discardActiveStroke(client.sessionId, parsed.data.strokeId, client.user.id); return;
     }
+    if (!(await requirePencil(client))) {
+      discardActiveStroke(client.sessionId, parsed.data.strokeId, client.user.id);
+      await classroomHub.broadcast(client.sessionId, message(client,"whiteboard.stroke.removed",{strokeId:parsed.data.strokeId,pageId:active.pageId}));
+      return;
+    }
     await commitStroke(client.sessionId, parsed.data.strokeId);
     await changed(client.sessionId);
     await classroomHub.broadcast(
@@ -262,6 +267,7 @@ export async function whiteboardRoutes(app: FastifyInstance) {
     const parsed = ClearSchema.safeParse(data ?? {});
     if (!parsed.success) return invalid(client);
     if (!requireModerator(client, "limpiar el pizarrón")) return;
+    if (!(await requirePencil(client))) return;
     const pageId = await requireCurrentPage(client, parsed.data.pageId);
     if (!pageId) return;
     await clearPage(client.sessionId, pageId);

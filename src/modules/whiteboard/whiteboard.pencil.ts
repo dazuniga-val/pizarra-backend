@@ -18,23 +18,15 @@ export type PencilState = {
 
 export const pencilKey = (sessionId: string) => `pencil:${sessionId}`;
 
-/**
- * ¿Puede dibujar? Comprobación rápida por evento de dibujo (solo Redis, sin consultar MySQL).
- * El profesor de la sesión y los administradores dibujan SIEMPRE, sin pedir ni tomar el lápiz;
- * el lápiz decide qué alumno (uno a la vez) puede dibujar además de ellos.
- */
-export async function holdsPencil(sessionId: string, teacherId: string | null, userId: string, role?: string): Promise<boolean> {
-  if (isBoardModerator(teacherId, { id: userId, role: role ?? "" })) return true;
-  try {
-    const raw = await redis.get(pencilKey(sessionId));
-    if (raw) return (JSON.parse(raw) as PencilState).holderId === userId;
-  } catch {
-    // Sin Redis solo dibujan el profesor y los administradores.
-  }
-  return false;
+/** Dibuja únicamente el titular vigente, independientemente de su rol. */
+export async function holdsPencil(sessionId: string, teacherId: string | null, userId: string, _role?: string): Promise<boolean> {
+  const raw = await redis.get(pencilKey(sessionId));
+  if (!raw) return teacherId === userId;
+  const state = JSON.parse(raw) as PencilState;
+  return state.holderId === userId && (state.expiresAt == null || state.expiresAt > Date.now());
 }
 
-/** Profesor de la sesión o administrador: dibuja sin lápiz y gestiona páginas, limpieza y versiones. */
+/** Profesor de la sesión o administrador: gestiona páginas, limpieza y versiones. Dibujar exige el lápiz. */
 export function isBoardModerator(teacherId: string | null, user: { id: string; role: string }): boolean {
   return user.role === "admin" || (teacherId !== null && teacherId === user.id);
 }

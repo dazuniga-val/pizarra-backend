@@ -44,6 +44,7 @@ test("operaciones móviles: permisos, ACK atómico, reintentos, borrado y restau
       participant.on("error", error => { clearTimeout(timer);reject(error); });
     });
     assert.equal((await action("grant", { userId: student.user.id })).status, 200);
+    assert.equal((await command(teacher.token, { ...body, clientMsgId: randomUUID(), stroke: { ...stroke, id: randomUUID() } })).body.code,"pencil_required");
     assert.equal((await command(student.token, { operation: "remove", clientMsgId: randomUUID(), strokeId: stroke.id })).body.code, "stroke_forbidden");
     const own = { ...stroke, id: `qa-${randomUUID()}` };
     const put = await command(student.token, { operation: "commit", clientMsgId: randomUUID(), stroke: own });
